@@ -30,6 +30,8 @@
 #include "update.h"
 
 #include <cstring>
+#include <array>
+#include <algorithm>
 
 using namespace LAMMPS_NS;
 using namespace FixConst;
@@ -450,22 +452,8 @@ void FixBondCreateMol::post_integrate()
       possible = 0;
 
       if (mol[i] == mol[j]){
-        // Compute the maximum distance between atoms in molecule i and j
-        double max_distance = 0.0;
-        for (int ii = 0; ii < nlocal; ii++) {
-          if (mol[ii] != mol[i]) continue;
-          for (int jj = 0; jj < nlocal; jj++) {
-            if (mol[jj] != mol[j]) continue;
-            double dx = x[ii][0] - x[jj][0];
-            double dy = x[ii][1] - x[jj][1];
-            double dz = x[ii][2] - x[jj][2];
-            double distance = sqrt(dx*dx + dy*dy + dz*dz);
-            if (distance > max_distance) max_distance = distance;
-          }
-        }
-
-        MPI_Allreduce(&max_distance, &max_distance, 1, MPI_DOUBLE, MPI_MAX, world);
-
+        
+        double max_distance = compute_mic_e2e(atom->tag[i]);
         if (max_distance < domain->xprd - epsilon) {
           possible = 1;
         }
@@ -781,6 +769,12 @@ void FixBondCreateMol::update_topology()
     if (!newton_bond) all /= 4;
     atom->nimpropers += all;
   }
+
+  char* args[] = {const_cast<char*>("all")};
+        
+  reset_instance->command(1, args);
+
+  delete [] args;
 }
 
 /* ----------------------------------------------------------------------
@@ -1260,6 +1254,126 @@ void FixBondCreateMol::create_impropers(int m)
       }
     }
   }
+}
+
+/* ----------------------------------------------------------------------
+    Compute the xyz wrapped position of the beads
+------------------------------------------------------------------------- */
+xyz FixBondCreateMol::compute_xyz(long b)
+{
+    std::array<double, 3> rtxyz, xyztemp;
+    int count;
+    int counts;
+    double unwrap[3];
+    count = 0;
+    xyztemp[0] = 0;
+    xyztemp[1] = 0;
+    xyztemp[2] = 0;
+    // Computing the distance between the proposed beads' ends using xyz values from different processors
+    int mapped_b = atom->map(b);
+    if ((mapped_b >= 0) && (mapped_b < (atom->nlocal)))
+    {
+        domain->unmap(atom->x[mapped_b], atom->image[mapped_b], unwrap);
+        xyztemp[0] += atom->x[mapped_b][0];
+        xyztemp[1] += atom->x[mapped_b][1];
+        xyztemp[2] += atom->x[mapped_b][2];
+        count += 1;
+    }
+    // MPI Barrier to avoid computational errors due to value collection
+    MPI_Allreduce(&xyztemp, &rtxyz, 3, MPI_DOUBLE, MPI_SUM, world);
+    MPI_Allreduce(&count, &counts, 1, MPI_INT, MPI_SUM, world);
+
+    for (int k = 0; k < 3; k++)
+    {
+        if (counts > 0)
+            rtxyz[k] /= counts;
+        else
+            rtxyz[k] = NAN;
+    }
+
+    xyz rxyz;
+    rxyz.x = rtxyz[0];
+    rxyz.y = rtxyz[1];
+    rxyz.z = rtxyz[2];
+    return rxyz;
+}
+
+double FixBondCreateMol::compute_mic_e2e(int i)
+{
+  std::vector<std::array<double, 3>> position;
+  std::vector<int> visited;
+  int current_atom = i;
+  int l = 0;
+
+  while (true) {
+    // Check if the atom has been visited to avoid infinite loops
+    if (std::find(visited.begin(), visited.end(), current_atom) != visited.end()) {
+      break;
+    }
+    visited.push_back(current_atom);
+
+    // Get the position of the current atom
+    xyz pos = compute_xyz(current_atom);
+    position.push_back({pos.x, pos.y, pos.z});
+    l++;
+
+    // Find the next atom in the bond list
+    bool found_next = false;
+    int next_atom = atom->bond_atom[current_atom][0];
+    if (std::find(visited.begin(), visited.end(), next_atom) == visited.end()) {
+      current_atom = next_atom;
+      found_next = true;
+      break;
+    }
+    
+    // If no next atom is found, break the loop
+    if (!found_next) {
+      break;
+    }
+  }
+
+  for(int i=0; i<l-1; i++){
+    double dx = position[0][i+1] - position[0][i];
+    double dy = position[1][i+1] - position[1][i];
+    double dz = position[2][i+1] - position[2][i];
+    
+    double dist=sqrt(dx * dx + dy * dy + dz * dz);
+
+    if(dist > 2){
+        double fx = round(dx / domain->xprd);
+        double fy = round(dy / domain->xprd);
+        double fz = round(dz / domain->xprd);
+    
+        /*Minimum Image criterion*/   	   
+        if (dx > 0.5 * domain->xprd){ dx -= abs(fx) * domain->xprd;}
+        if (dy > 0.5 * domain->xprd){ dy -= abs(fy) * domain->xprd;}
+        if (dz > 0.5 * domain->xprd){ dz -= abs(fz) * domain->xprd;}
+
+        if (dx < -0.5 * domain->xprd){ dx += abs(fx) * domain->xprd;}
+        if (dy < -0.5 * domain->xprd){ dy += abs(fy) * domain->xprd;}
+        if (dz < -0.5 * domain->xprd){ dz += abs(fz) * domain->xprd;}
+        
+        if (dx >= -0.5 * domain->xprd && dx <= 0.5 * domain->xprd){ dx += 0.0;}
+        if (dy >= -0.5 * domain->xprd && dy <= 0.5 * domain->xprd){ dy += 0.0;}
+        if (dz >= -0.5 * domain->xprd && dz <= 0.5 * domain->xprd){ dz += 0.0;}   	       	   
+
+        position[0][i+1] = position[0][i] + dx;
+        position[1][i+1] = position[1][i] + dy;
+        position[2][i+1] = position[2][i] + dz;   	    
+    }
+  }
+
+  //////////////////////////////////////////////////////
+  //Compute 3D distance between the two ends of the path
+  //////////////////////////////////////////////////////
+  double dx1 = position[0][0] - position[0][l-1];
+  double dy1 = position[1][0] - position[1][l-1];
+  double dz1 = position[2][0] - position[2][l-1];
+
+  //end to end distance:
+  double e2e = sqrt(dx1*dx1 + dy1*dy1 + dz1*dz1);
+
+  return e2e;
 }
 
 /* ----------------------------------------------------------------------

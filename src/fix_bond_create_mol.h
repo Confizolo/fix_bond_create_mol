@@ -22,6 +22,8 @@ FixStyle(bond/create,FixBondCreateMol);
 
 #include "fix.h"
 #include "set.h"
+#include "reset_atoms_mol.h"
+#include "tools.h"
 
 namespace LAMMPS_NS {
 
@@ -88,9 +90,12 @@ class FixBondCreateMol : public Fix {
   void create_angles(int);
   void create_dihedrals(int);
   void create_impropers(int);
+  xyz compute_xyz(long);
+  double compute_mic_e2e(int);
   int dedup(int, int, tagint *);
 
   Set *set_instance;
+  ResetAtomsMol *reset_instance;
   virtual int constrain(int, int, double, double) { return 1; }
 };
 
