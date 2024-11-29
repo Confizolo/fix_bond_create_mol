@@ -8,10 +8,10 @@ variable Temp equal 1.0
 variable tdamp equal 1.0
 
 #Length of the run with LJ steric repulsion
-variable run1 equal 100000
+variable run1 equal 10000
 
 #Length of the run with LJ steric repulsion
-variable run2 equal 1500000000
+variable run2 equal 1000000
 
 #Restart every these timesteps
 variable trestart equal 10000000
@@ -48,16 +48,15 @@ group edge type 2
 ###############################################
 ############    PAIRS   LJ              #######
 ###############################################
-pair_style lj/cut 1.12246
+pair_style soft 1.12246
 pair_modify     shift yes
-pair_coeff      * * 1.0 1.0 1.12246
+pair_coeff      * * 100 1.12246
 
 ##########################################
 ############    BONDS            ##########
 ##########################################
-bond_style fene
-special_bonds fene
-bond_coeff   *  30.0   1.5  1.0  1.0
+bond_style harmonic
+bond_coeff   *  100 1.0
 
 ###############################################
 ############	ANGLE		###############
@@ -79,18 +78,11 @@ timestep 0.01
 
 fix 1 all nve  
 fix 2 all langevin   ${Temp} ${Temp} ${tdamp}  ${seedthermo}
-fix 5 all bond/create/angle 10 2 2 1.1 1 iparam 2 1 jparam 2 1
 
 restart ${trestart} ./restarts/${simname}.*.restart
 
 compute 1 all property/local batom1 batom2 btype
-dump 1 all local 100000 ./dumps/${simname}.*.bonds index c_1[1] c_1[2] c_1[3]
-dump 2 all custom 1000000 ./dumps/${simname}.*.lammpstrj id mol type x y z ix iy iz
-
-################################
-#### COMPUTE STRESS TENSOR #####
-################################
-include g_calc.txt
+dump 2 all custom 100 ./dumps/${simname}.*.lammpstrj id mol type x y z ix iy iz
 
 ################################
 ### STOP LIGATION CONDITIONS ###
@@ -102,5 +94,8 @@ fix stop all halt ${trestart} v_ntype2 == 0 message yes
 ###############
 # RUN
 #############
-run ${run2} 
+run ${run1} 
+
+fix 5 all bond/create/angle/mol 10 2 2 1.1 1 2 iparam 2 1 jparam 2 1 
+
 run ${run2} 

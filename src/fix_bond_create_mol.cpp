@@ -16,6 +16,7 @@
 #include "set.h"
 
 #include "atom.h"
+#include "domain.h"
 #include "comm.h"
 #include "error.h"
 #include "force.h"
@@ -29,6 +30,7 @@
 #include "respa.h"
 #include "update.h"
 
+#include <iostream>
 #include <cstring>
 #include <array>
 #include <algorithm>
@@ -66,6 +68,7 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   jatomtype = utils::expand_type_int(FLERR, arg[5], Atom::ATOM, lmp);
   double cutoff = utils::numeric(FLERR,arg[6],false,lmp);
   btype = utils::expand_type_int(FLERR, arg[7], Atom::BOND, lmp);
+  epsilon = utils::numeric(FLERR, arg[8], false, lmp);
 
   if (iatomtype < 1 || iatomtype > atom->ntypes ||
       jatomtype < 1 || jatomtype > atom->ntypes)
@@ -73,6 +76,7 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   if (cutoff < 0.0) error->all(FLERR,"Illegal fix bond/create command");
   if (btype < 1 || btype > atom->nbondtypes)
     error->all(FLERR,"Invalid bond type in fix bond/create command");
+  if (epsilon < 0) error->all(FLERR,"Illegal fix bond/create command");
 
   cutsq = cutoff*cutoff;
 
@@ -91,7 +95,7 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   amin = 0;
   amax = 180;
 
-  int iarg = 8;
+  int iarg = 9;
   while (iarg < narg) {
     if (strcmp(arg[iarg],"iparam") == 0) {
       if (iarg+3 > narg) error->all(FLERR,"Illegal fix bond/create command");
@@ -132,11 +136,6 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
       itype = utils::expand_type_int(FLERR, arg[iarg+1], Atom::IMPROPER, lmp);
       if (itype < 0) error->all(FLERR,"Illegal fix bond/create command");
       iarg += 2;
-    } else if (strcmp(arg[iarg],"epsbsize") == 0) {
-      if (iarg+2 > narg) error->all(FLERR,"Illegal fix bond/create command");
-      epsilon = utils::numeric(FLERR, arg[iarg+1], false, lmp);
-      if (epsilon < 0) error->all(FLERR,"Illegal fix bond/create command");
-      iarg += 2;
     } else if (strcmp(arg[iarg],"aconstrain") == 0 &&
         strcmp(style,"bond/create/angle") == 0) {
       if (iarg+3 > narg)
@@ -154,7 +153,6 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
       constrainflag = 1;
       iarg += 3;
     } else error->all(FLERR,"Illegal fix bond/create command");
-    double epsilon = utils::numeric(FLERR, arg[8], false, lmp); // Small epsilon value
 
   }
 
@@ -453,7 +451,9 @@ void FixBondCreateMol::post_integrate()
 
       if (mol[i] == mol[j]){
         
+        std::cout<< "About to do something stupid" << std::endl;
         double max_distance = compute_mic_e2e(atom->tag[i]);
+        std::cout<< "End to end distance between the ends of the molecule " << max_distance << std::endl;
         if (max_distance < domain->xprd - epsilon) {
           possible = 1;
         }
@@ -651,6 +651,8 @@ void FixBondCreateMol::post_integrate()
 
   // update special neigh lists of all atoms affected by any created bond
   // also add angles/dihedrals/impropers induced by created bonds
+
+  std::cout<< "About to do something stupid" << std::endl;
 
   update_topology();
 }
@@ -1273,7 +1275,6 @@ xyz FixBondCreateMol::compute_xyz(long b)
     int mapped_b = atom->map(b);
     if ((mapped_b >= 0) && (mapped_b < (atom->nlocal)))
     {
-        domain->unmap(atom->x[mapped_b], atom->image[mapped_b], unwrap);
         xyztemp[0] += atom->x[mapped_b][0];
         xyztemp[1] += atom->x[mapped_b][1];
         xyztemp[2] += atom->x[mapped_b][2];

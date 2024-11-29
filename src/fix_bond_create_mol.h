@@ -13,12 +13,12 @@
 
 #ifdef FIX_CLASS
 // clang-format off
-FixStyle(bond/create,FixBondCreateMol);
+FixStyle(bond/create/mol,FixBondCreateMol);
 // clang-format on
 #else
 
-#ifndef LMP_FIX_BOND_CREATE_H
-#define LMP_FIX_BOND_CREATE_H
+#ifndef LMP_FIX_BOND_CREATE_MOL_H
+#define LMP_FIX_BOND_CREATE_MOL_H
 
 #include "fix.h"
 #include "set.h"
