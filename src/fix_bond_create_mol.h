@@ -94,7 +94,6 @@ class FixBondCreateMol : public Fix {
   double compute_mic_e2e(int);
   int dedup(int, int, tagint *);
 
-  Set *set_instance;
   ResetAtomsMol *reset_instance;
   virtual int constrain(int, int, double, double) { return 1; }
 };

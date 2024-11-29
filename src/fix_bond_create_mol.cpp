@@ -206,6 +206,8 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
 
   createcount = 0;
   createcounttotal = 0;
+
+  reset_instance = new ResetAtomsMol(lmp);
 }
 
 /* ---------------------------------------------------------------------- */
@@ -226,6 +228,7 @@ FixBondCreateMol::~FixBondCreateMol()
   memory->destroy(distsq);
   memory->destroy(created);
   delete [] copy;
+  delete reset_instance;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -408,7 +411,7 @@ void FixBondCreateMol::post_integrate()
   // each atom sets one closest eligible partner atom ID to bond with
 
   double **x = atom->x;
-  int *mol = atom->molindex;
+  tagint *mol = atom->molecule;
   tagint *tag = atom->tag;
   tagint **bond_atom = atom->bond_atom;
   int *num_bond = atom->num_bond;
@@ -449,19 +452,6 @@ void FixBondCreateMol::post_integrate()
 
       possible = 0;
 
-      if (mol[i] == mol[j]){
-        
-        std::cout<< "About to do something stupid" << std::endl;
-        double max_distance = compute_mic_e2e(atom->tag[i]);
-        std::cout<< "End to end distance between the ends of the molecule " << max_distance << std::endl;
-        if (max_distance < domain->xprd - epsilon) {
-          possible = 1;
-        }
-
-      }
-
-      if (!possible) continue;
-
       if (itype == iatomtype && jtype == jatomtype) {
         if ((imaxbond == 0 || bondcount[i] < imaxbond) &&
             (jmaxbond == 0 || bondcount[j] < jmaxbond))
@@ -473,6 +463,21 @@ void FixBondCreateMol::post_integrate()
       }
       if (!possible) continue;
 
+      if (mol[i] == mol[j]){
+        
+        double max_distance = compute_mic_e2e(atom->tag[i]);
+        std::cout<< "End to end distance between the ends of the molecule " << max_distance << std::endl;
+        if (max_distance < domain->xprd - epsilon) {
+          possible = 1;
+        }
+
+      }
+      else{
+        possible = 1;
+      }
+
+      if (!possible) continue;
+    
       // do not allow a duplicate bond to be created
       // check 1-2 neighbors of atom I
 
@@ -599,11 +604,11 @@ void FixBondCreateMol::post_integrate()
     if (tag[i] < tag[j]) ncreate++;
 
     // Change the molecule type of the molecule containing atom j
-    for (int ii = 0; ii < nlocal; ii++) {
-      if (mol[ii] == mol[j]) {
-        char* args[] = {const_cast<char*>("mol"), const_cast<char*>(std::to_string(ii).c_str()), const_cast<char*>(std::to_string(mol[i]).c_str())};
-        set_instance->command(3, args);
-        delete [] args;
+    if (mol[i] != mol[j]) {
+      for (int ii = 0; ii < nlocal; ii++) {
+        if (mol[ii] == mol[j]) {
+          mol[ii] = mol[i];
+        }
       }
     }
   }
@@ -772,11 +777,9 @@ void FixBondCreateMol::update_topology()
     atom->nimpropers += all;
   }
 
-  char* args[] = {const_cast<char*>("all")};
-        
+  char* args[] = {const_cast<char*>("all")} ;
   reset_instance->command(1, args);
 
-  delete [] args;
 }
 
 /* ----------------------------------------------------------------------
