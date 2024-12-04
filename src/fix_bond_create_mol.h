@@ -22,7 +22,6 @@ FixStyle(bond/create/mol,FixBondCreateMol);
 
 #include "fix.h"
 #include "set.h"
-#include "reset_atoms_mol.h"
 #include "tools.h"
 
 namespace LAMMPS_NS {
@@ -84,13 +83,16 @@ class FixBondCreateMol : public Fix {
   int nlevels_respa;
   int nangles, ndihedrals, nimpropers;
 
+  std::string mol_id_file;
+  std::vector<std::vector<int>> mol_ids;
+ 
   void check_ghosts();
   void update_topology();
   void rebuild_special_one(int);
   void create_angles(int);
   void create_dihedrals(int);
   void create_impropers(int);
-  std::vector<std::vector<int>> compute_mol_ids();
+  void fix_mol_list(int, int, int, int);
   std::vector<std::vector<std::array<double, 3>>> compute_mol_xyz(std::vector<std::vector<int>> mol_ids);
   double compute_mic_e2e(int, std::vector<std::vector<std::array<double, 3>>>, std::vector<int>);
   int dedup(int, int, tagint *);

@@ -35,6 +35,7 @@
 #include <cstring>
 #include <array>
 #include <algorithm>
+#include <sstream>
 
 using namespace LAMMPS_NS;
 using namespace FixConst;
@@ -70,6 +71,7 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   double cutoff = utils::numeric(FLERR,arg[6],false,lmp);
   btype = utils::expand_type_int(FLERR, arg[7], Atom::BOND, lmp);
   epsilon = utils::numeric(FLERR, arg[8], false, lmp);
+  mol_id_file = arg[9];
 
   if (iatomtype < 1 || iatomtype > atom->ntypes ||
       jatomtype < 1 || jatomtype > atom->ntypes)
@@ -78,6 +80,12 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   if (btype < 1 || btype > atom->nbondtypes)
     error->all(FLERR,"Invalid bond type in fix bond/create command");
   if (epsilon < 0) error->all(FLERR,"Illegal fix bond/create command");
+  // Check if mol_id_file is an actual file
+  std::ifstream infile(mol_id_file);
+  if (!infile.good()) {
+    error->all(FLERR, "Invalid mol_id_file in fix bond/create command");
+  }
+  infile.close();
 
   cutsq = cutoff*cutoff;
 
@@ -96,7 +104,7 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   amin = 0;
   amax = 180;
 
-  int iarg = 9;
+  int iarg = 10;
   while (iarg < narg) {
     if (strcmp(arg[iarg],"iparam") == 0) {
       if (iarg+3 > narg) error->all(FLERR,"Illegal fix bond/create command");
@@ -360,6 +368,25 @@ void FixBondCreateMol::post_integrate()
   int *ilist,*jlist,*numneigh,**firstneigh;
   tagint *slist;
 
+  if (update->ntimestep == 1) { 
+    std::ifstream infile(mol_id_file);
+    if (!infile.good()) {
+      error->all(FLERR, "Invalid mol_id_file in fix bond/create command");
+    }
+
+    std::string line;
+    while (std::getline(infile, line)) {
+      std::istringstream iss(line);
+      std::vector<int> mol;
+      int id;
+      while (iss >> id) {
+        mol.push_back(id);
+      }
+      mol_ids.push_back(mol);
+    }
+    infile.close();
+  }
+
   if (update->ntimestep % nevery) return;
 
   // check that all procs have needed ghost atoms within ghost cutoff
@@ -418,18 +445,8 @@ void FixBondCreateMol::post_integrate()
   int *mask = atom->mask;
   int *type = atom->type;
 
-  std::vector<std::vector<int>> mol_ids = compute_mol_ids();
-  std::ofstream proc_file("/Users/s2469797/Documents/fix_bond_create_mol/test/molecule_info_proc_" + std::to_string(me) + ".txt");
-  for (int i = 0; i < mol_ids.size(); i++) {
-    proc_file << "Processor " << me << " Molecule " << i + 1 << " length: " << mol_ids[i].size() << std::endl;
-    for (int j = 0; j < mol_ids[i].size(); j++) {
-      proc_file << "Processor " << me << " Atom ID: " << mol_ids[i][j] << std::endl;
-    }
-  }
-  proc_file.close();
-  // std::vector<std::vector<std::array<double, 3>>> mol_xyz = compute_mol_xyz(mol_len);
-  // communicate partner and 1-2 special neighbors
-  // to correctly handle angle constraints
+  std::vector<std::vector<std::array<double, 3>>> mol_xyz = compute_mol_xyz(mol_ids);
+  std::vector<std::vector<int>> ligation_events;
 
   if (constrainflag) {
     commflag = 3;
@@ -474,14 +491,14 @@ void FixBondCreateMol::post_integrate()
       if (mol[i] == mol[j]) {
         double max_distance = 0;
         // double max_distance = compute_mic_e2e(mol[i], mol_xyz, mol_len);
-        std::cout<< "End to end distance between the ends of the molecule " << max_distance << std::endl;
+        // std::cout<< "End to end distance between the ends of the molecule " << max_distance << std::endl;
         if (max_distance < domain->xprd - epsilon) {
           possible = 1;
         }
+        else {
+          possible = 0;
+        }
       } 
-      else{
-        possible = 0;
-      }
 
       if (!possible) continue;
     
@@ -610,16 +627,68 @@ void FixBondCreateMol::post_integrate()
     finalpartner[j] = tag[i];
     if (tag[i] < tag[j]) ncreate++;
 
+    // Save the atoms and molecules involved in bond creation
+    std::vector<int> created_info = {tag[i], tag[j], mol[i], mol[j]};
+    ligation_events.push_back(created_info);
+  }
+
+  // Collect all ligation events across processors
+  int num_ligation_events = ligation_events.size();
+  std::vector<int> ligation_events_flat;
+  for (const auto& event : ligation_events) {
+    ligation_events_flat.insert(ligation_events_flat.end(), event.begin(), event.end());
+  }
+
+  int total_ligation_events;
+  MPI_Allreduce(&num_ligation_events, &total_ligation_events, 1, MPI_INT, MPI_SUM, world);
+
+  std::vector<int> all_ligation_events_flat(total_ligation_events * 4);
+  MPI_Allgather(ligation_events_flat.data(), num_ligation_events * 4, MPI_INT,
+                all_ligation_events_flat.data(), num_ligation_events * 4, MPI_INT, world);
+
+  std::vector<std::pair<int, int>> molecule_changes;
+
+  // Loop over all ligation events
+  for (int i = 0; i < total_ligation_events; i++) {
+    int atom_i = all_ligation_events_flat[i * 4];
+    int atom_j = all_ligation_events_flat[i * 4 + 1];
+    int mol_i = all_ligation_events_flat[i * 4 + 2];
+    int mol_j = all_ligation_events_flat[i * 4 + 3];
+
+    // Update mol_i and mol_j based on molecule_changes
+    for (const auto& change : molecule_changes) {
+      if (mol_i == change.first) {
+        mol_i = change.second;
+      }
+      if (mol_j == change.first) {
+        mol_j = change.second;
+      }
+    }
+
     // Change the molecule type of the molecule containing atom j
-    if (mol[i] != mol[j]) {
-      for (int ii = 0; ii < nlocal; ii++) {
-        if (mol[ii] == mol[j]) {
-          mol[ii] = mol[i];
-        }
+    if (mol_i != mol_j) {
+      if (mol_j > mol_i) {
+        fix_mol_list(atom_i, atom_j, mol_i, mol_j);
+        // Save the molecule j that has been deleted
+        int deleted_mol_j = mol_j;
+        molecule_changes.push_back(std::make_pair(mol_j, mol_i));
+      } else {
+        fix_mol_list(atom_j, atom_i, mol_j, mol_i);
+        molecule_changes.push_back(std::make_pair(mol_i, mol_j));
       }
     }
   }
 
+  // Loop over the molecule ids and assign the molecule index to every atom contained in each list
+  for (int i = 0; i < mol_ids.size(); i++) {
+    for (int j = 0; j < mol_ids[i].size(); j++) {
+      int atom_id = mol_ids[i][j];
+      int atom_index = atom->map(atom_id);
+      if (atom_index >= 0 && atom_index < atom->nlocal) {
+        atom->molecule[atom_index] = i + 1; // Assign molecule index (1-based)
+      }
+    }
+  }
   // tally stats
 
   MPI_Allreduce(&ncreate,&createcount,1,MPI_INT,MPI_SUM,world);
@@ -782,12 +851,15 @@ void FixBondCreateMol::update_topology()
     atom->nimpropers += all;
   }
 
-  ResetAtomsMol *reset_instance = new ResetAtomsMol(lmp);
+  std::ofstream proc_file("/Users/s2469797/Documents/fix_bond_create_mol/test/molecule_info_proc_" + std::to_string(me) + ".txt");
+  for (int k = 0; k < mol_ids.size(); k++) {
+    proc_file << "Processor " << me << " Molecule " << k + 1 << " length: " << mol_ids[k].size() << std::endl;
+    for (int l = 0; l < mol_ids[k].size(); l++) {
+      proc_file << "Processor " << me << " Atom ID: " << mol_ids[k][l] << std::endl;
+    }
+  }
+  proc_file.close();
 
-  char* args[] = {const_cast<char*>("all")} ;
-  reset_instance->command(1, args);
-
-  delete reset_instance;
 }
 
 /* ----------------------------------------------------------------------
@@ -1269,154 +1341,39 @@ void FixBondCreateMol::create_impropers(int m)
   }
 }
 
-std::vector<std::vector<int>> FixBondCreateMol::compute_mol_ids(){
-  tagint *mol = atom->molecule;
-  int nlocal = atom->nlocal;
-  int nmolecules = 0;
+void LAMMPS_NS::FixBondCreateMol::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
+{
+  std::vector<int> mol_ids_temp;
 
-  for (int i = 0; i < nlocal; i++) {
-    if (mol[i] > nmolecules) {
-      nmolecules = mol[i];
-    }
-  }
-  MPI_Allreduce(MPI_IN_PLACE, &nmolecules, 1, MPI_INT, MPI_MAX, world);
+  // Check if atom_i is the first or last atom of mol_ids for mol_i
+  bool atom_i_first = (mol_ids[mol_i-1].front() == atom_i);
+  bool atom_i_last = (mol_ids[mol_i-1].back() == atom_i);
 
-  std::vector<std::vector<int>> molecule_ids(nmolecules);
+  // Check if atom_j is the first or last atom of mol_ids for mol_j
+  bool atom_j_first = (mol_ids[mol_j-1].front() == atom_j);
+  bool atom_j_last = (mol_ids[mol_j-1].back() == atom_j);
 
-  for (int i = 0; i < nlocal; i++) {
-    if (mol[i] > 0) {
-      molecule_ids[mol[i] - 1].push_back(atom->tag[i]);
-    }
-  }
-
-  // Collect molecule ids from all processors
-  for (int i = 0; i < nmolecules; i++) {
-    int local_size = molecule_ids[i].size();
-    int global_size;
-    
-    MPI_Allreduce(&local_size, &global_size, 1, MPI_INT, MPI_SUM, world);
-    std::vector<int> global_ids(global_size);
-    
-    int world_size;
-    MPI_Comm_size(world, &world_size);
-    std::vector<int> recvcounts(world_size);
-    std::vector<int> displs(world_size);
-
-    MPI_Allgather(&local_size, 1, MPI_INT, recvcounts.data(), 1, MPI_INT, world);
-
-    displs[0] = 0;
-    for (int j = 1; j < world_size; j++) {
-        displs[j] = displs[j - 1] + recvcounts[j - 1];
-    }
-
-    MPI_Allgatherv(molecule_ids[i].data(), local_size, MPI_INT, global_ids.data(), recvcounts.data(), displs.data(), MPI_INT, world);
-
-    molecule_ids[i] = global_ids;
-  }
-  
-  for (int i = 0; i < nmolecules; i++) {
-    std::sort(molecule_ids[i].begin(), molecule_ids[i].end());
-
-    std::vector<int> temp_array(molecule_ids[i].size());
-    int current_index = 0;
-    bool proc_flag = 0;
-    int dir = 0;
-    temp_array[0] = atom->natoms;
-
-    // Start with the smallest atom in the molecule with type 2
-    for (int j = 0; j < molecule_ids[i].size(); j++) {
-      int atom_id = molecule_ids[i][j];
-      int mapped_atom = atom->map(atom_id);
-      if (mapped_atom >= 0 && mapped_atom < atom->nlocal && atom->type[mapped_atom] == 2) {
-        temp_array[0] = atom_id;
-        proc_flag = 1;
-        break;
-      }
-    }
-
-    
-    if (proc_flag) {
-      MPI_Allreduce(MPI_IN_PLACE, &temp_array[0], 1, MPI_INT, MPI_MIN, world);
-    }
-    MPI_Barrier(world);
-
-    // Determine the direction based on the number of bonds
-    if (proc_flag) {
-      int mapped_atom = atom->map(temp_array[0]);
-      if (mapped_atom >= 0 && mapped_atom < atom->nlocal) {
-        if (atom->num_bond[mapped_atom] == 0) {
-          dir = -1;
-        } else {
-          dir = 1;
-        }
-      }
-    }
-
-    // Broadcast the direction to all processors
-    MPI_Bcast(&dir, 1, MPI_INT, me, world);
-    MPI_Barrier(world);
-
-    current_index++;
-
-    while (current_index < molecule_ids[i].size()) {
-      int next_atom = temp_array[current_index - 1] + dir;
-      int mapped_next_atom = atom->map(next_atom);
-      bool bond_exists = false;
-
-      if (mapped_next_atom >= 0 && mapped_next_atom < atom->nlocal) {
-        if (dir == -1) {
-          for (int j = 0; j < atom->num_bond[mapped_next_atom]; j++) {
-            if (atom->bond_atom[mapped_next_atom][j] == temp_array[current_index - 1]) {
-              bond_exists = true;
-              break;
-            }
-          }
-        } else if (dir == 1) {
-          for (int j = 0; j < atom->num_bond[temp_array[current_index - 1]]; j++) {
-            if (atom->bond_atom[temp_array[current_index - 1]][j] == next_atom) {
-              bond_exists = true;
-              break;
-            }
-          }
-        }
-      }
-
-      if (bond_exists) {
-        temp_array[current_index] = next_atom;
-        proc_flag = 1;
-      } else {
-        for (int k = 0; k < atom->nlocal; k++) {
-          for (int l = 0; l < atom->num_bond[k]; l++) {
-            if (atom->bond_atom[k][l] == temp_array[current_index - 1]) {
-              temp_array[current_index] = atom->tag[k];
-              proc_flag = 1;
-              break;
-            }
-          }
-          if (proc_flag) {
-            if (atom->num_bond[k] == 2) {
-              dir = 1;
-            } else if (atom->num_bond[k] == 1) {
-              dir = -1;
-            }
-            break;
-          }
-        }
-      }
-
-      if (proc_flag) {
-        MPI_Bcast(&temp_array[current_index], 1, MPI_INT, me, world);
-      }
-
-      MPI_Barrier(world);
-      current_index++;
-    }
-      
-    // Replace the molecule_ids with the topologically ordered temp_array
-    molecule_ids[i] = temp_array;
+  // Copy the molecule ids such that atom_i and atom_j are next to each other
+  if (atom_i_last && atom_j_first) {
+    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
+    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
+  } else if (atom_i_first && atom_j_last) {
+    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
+    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
+  } else if (atom_i_last && atom_j_last) {
+    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
+    std::reverse(mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
+    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
+  } else if (atom_i_first && atom_j_first) {
+    std::reverse(mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
+    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
+    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
   }
 
-  return molecule_ids;
+  // Replace the old molecule ids with the new combined molecule ids
+  mol_ids[mol_i-1] = mol_ids_temp;
+  mol_ids.erase(mol_ids.begin() + mol_j - 1);
+  std::cout<<"Modified mol_ids at timestep"<<update->ntimestep<<std::endl;
 }
 
 std::vector<std::vector<std::array<double, 3>>> FixBondCreateMol::compute_mol_xyz(std::vector<std::vector<int>> mol_ids){
