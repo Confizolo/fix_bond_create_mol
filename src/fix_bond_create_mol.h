@@ -90,11 +90,11 @@ class FixBondCreateMol : public Fix {
   void create_angles(int);
   void create_dihedrals(int);
   void create_impropers(int);
-  xyz compute_xyz(long);
-  double compute_mic_e2e(int);
+  std::vector<std::vector<int>> compute_mol_ids();
+  std::vector<std::vector<std::array<double, 3>>> compute_mol_xyz(std::vector<std::vector<int>> mol_ids);
+  double compute_mic_e2e(int, std::vector<std::vector<std::array<double, 3>>>, std::vector<int>);
   int dedup(int, int, tagint *);
 
-  ResetAtomsMol *reset_instance;
   virtual int constrain(int, int, double, double) { return 1; }
 };
 
