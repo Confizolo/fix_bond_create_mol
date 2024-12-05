@@ -216,6 +216,9 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
 
   createcount = 0;
   createcounttotal = 0;
+
+  //restart flags
+  restart_global = 1;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -1719,4 +1722,50 @@ double FixBondCreateMol::memory_usage()
   bytes += 2*nmax * sizeof(tagint);
   bytes += (double)nmax * sizeof(double);
   return bytes;
+}
+
+void LAMMPS_NS::FixBondCreateMol::write_restart(FILE * fp)
+{
+  int rn = 0;
+  long rlist[1 + 1 + mol_ids.size() + atom->natoms];
+
+  rlist[rn++] = static_cast < long > (update -> ntimestep);
+
+  rlist[rn++] = mol_ids.size();
+
+  for (int i = 0; i < mol_ids.size(); i++) {
+    rlist[rn++] = mol_ids[i].size();
+    for (int j = 0; j < mol_ids[i].size(); j++) {
+      rlist[rn++] = mol_ids[i][j];
+    }
+  }
+
+  if (comm -> me == 0) {
+    int size = rn * sizeof(long);
+    fwrite( & size, sizeof(int), 1, fp);
+    fwrite(rlist, sizeof(long), rn, fp);
+  }
+
+}
+
+void LAMMPS_NS::FixBondCreateMol::restart(char * buf)
+{
+  int rn = 0;
+  long * rlist = (long * ) buf;
+
+  bigint ntimestep_restart = static_cast < bigint > (rlist[rn++]);
+  if (ntimestep_restart != update -> ntimestep)
+    error -> all(FLERR, "Must not reset timestep when restarting fix bond/create/mol");
+
+  bigint nmol = static_cast < bigint > (rlist[rn++]);
+
+  for (int i = 0; i < nmol; i++) {
+    int n = static_cast < int > (rlist[rn++]);
+    std::vector < int > mol_ids_temp;
+    for (int j = 0; j < n; j++) {
+      mol_ids_temp.push_back(static_cast < int > (rlist[rn++]));
+    }
+    mol_ids.push_back(mol_ids_temp);
+  }
+  
 }

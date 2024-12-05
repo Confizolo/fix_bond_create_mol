@@ -22,7 +22,6 @@ FixStyle(bond/create/mol,FixBondCreateMol);
 
 #include "fix.h"
 #include "set.h"
-#include "tools.h"
 
 namespace LAMMPS_NS {
 
@@ -49,6 +48,8 @@ class FixBondCreateMol : public Fix {
   int unpack_exchange(int, double *) override;
   double compute_vector(int) override;
   double memory_usage() override;
+  void write_restart(FILE *fp) override;
+  void restart(char *) override;
 
  protected:
   int me;
