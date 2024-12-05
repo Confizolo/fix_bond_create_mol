@@ -61,6 +61,7 @@ class FixBondCreateMol : public Fix {
   double cutsq, fraction, epsilon;
   int atype, dtype, itype;
   int angleflag, dihedralflag, improperflag;
+  bool debugflag = 1;
 
   int overflow;
   tagint lastcheck;
@@ -85,6 +86,7 @@ class FixBondCreateMol : public Fix {
 
   std::string mol_id_file;
   std::vector<std::vector<int>> mol_ids;
+  std::vector<std::vector<std::array<double, 3>>> mol_xyz;
  
   void check_ghosts();
   void update_topology();
@@ -93,8 +95,8 @@ class FixBondCreateMol : public Fix {
   void create_dihedrals(int);
   void create_impropers(int);
   void fix_mol_list(int, int, int, int);
-  std::vector<std::vector<std::array<double, 3>>> compute_mol_xyz(std::vector<std::vector<int>> mol_ids);
-  double compute_mic_e2e(int, std::vector<std::vector<std::array<double, 3>>>, std::vector<int>);
+  void compute_mol_xyz();
+  double compute_mic_e2e(int);
   int dedup(int, int, tagint *);
 
   virtual int constrain(int, int, double, double) { return 1; }
