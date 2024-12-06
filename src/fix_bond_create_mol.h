@@ -22,6 +22,7 @@ FixStyle(bond/create/mol,FixBondCreateMol);
 
 #include "fix.h"
 #include "set.h"
+#include "fix_topocalc.h"
 
 namespace LAMMPS_NS {
 
@@ -48,8 +49,6 @@ class FixBondCreateMol : public Fix {
   int unpack_exchange(int, double *) override;
   double compute_vector(int) override;
   double memory_usage() override;
-  void write_restart(FILE *fp) override;
-  void restart(char *) override;
 
  protected:
   int me;
@@ -80,12 +79,13 @@ class FixBondCreateMol : public Fix {
 
   class RanMars *random;
   class NeighList *list;
+  class FixTOPOCALC *mol_ids_store;
 
   int countflag, commflag;
   int nlevels_respa;
   int nangles, ndihedrals, nimpropers;
 
-  std::string mol_id_file;
+  std::string store_fix_id;
   std::vector<std::vector<int>> mol_ids;
   std::vector<std::vector<std::array<double, 3>>> mol_xyz;
  
@@ -95,7 +95,6 @@ class FixBondCreateMol : public Fix {
   void create_angles(int);
   void create_dihedrals(int);
   void create_impropers(int);
-  void fix_mol_list(int, int, int, int);
   void compute_mol_xyz();
   double compute_mic_e2e(int);
   int dedup(int, int, tagint *);

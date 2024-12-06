@@ -14,6 +14,7 @@
 
 #include "fix_bond_create_mol.h"
 #include "set.h"
+#include "fix_topocalc.h"
 
 #include "atom.h"
 #include "domain.h"
@@ -72,7 +73,7 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   double cutoff = utils::numeric(FLERR,arg[6],false,lmp);
   btype = utils::expand_type_int(FLERR, arg[7], Atom::BOND, lmp);
   epsilon = utils::numeric(FLERR, arg[8], false, lmp);
-  mol_id_file = arg[9];
+  store_fix_id = arg[9];
 
   if (iatomtype < 1 || iatomtype > atom->ntypes ||
       jatomtype < 1 || jatomtype > atom->ntypes)
@@ -81,30 +82,11 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   if (btype < 1 || btype > atom->nbondtypes)
     error->all(FLERR,"Invalid bond type in fix bond/create command");
   if (epsilon < 0) error->all(FLERR,"Illegal fix bond/create command");
-  // Check if mol_id_file is an actual file
-  std::ifstream infile(mol_id_file);
-  if (!infile.good()) {
-    error->all(FLERR, "Invalid mol_id_file in fix bond/create command");
-  }
-
-  if (!infile.good()) {
-    error->all(FLERR, "Invalid mol_id_file in fix bond/create command");
-  }
-
-  std::string line;
-  while (std::getline(infile, line)) {
-    std::istringstream iss(line);
-    std::vector<int> mol;
-    std::vector<std::array<double, 3>> xyz;
-    int id;
-    while (iss >> id) {
-      mol.push_back(id);
-      xyz.push_back({0, 0, 0});
-    }
-    mol_ids.push_back(mol);
-    mol_xyz.push_back(xyz);
-  }
-  infile.close();
+  // collect the pointer for a fix_topocalc with id store_fix_id
+  int ifix = modify->find_fix(store_fix_id);
+  if (ifix < 0) error->all(FLERR, "Fix ID for fix_topocalc does not exist");
+  mol_ids_store = dynamic_cast<FixTOPOCALC *>(modify->fix[ifix]);
+  if (mol_ids_store == nullptr) error->all(FLERR, "Fix ID for fix_topocalc is not of correct type");
 
   cutsq = cutoff*cutoff;
 
@@ -234,9 +216,6 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
 
   createcount = 0;
   createcounttotal = 0;
-
-  //restart flags
-  restart_global = 1;
 
 }
 
@@ -448,6 +427,12 @@ void FixBondCreateMol::post_integrate()
   tagint **special = atom->special;
   int *mask = atom->mask;
   int *type = atom->type;
+
+  mol_ids = mol_ids_store->get_mol_ids(); 
+  mol_xyz.resize(mol_ids.size());
+  for (size_t i = 0; i < mol_ids.size(); ++i) {
+    mol_xyz[i].resize(mol_ids[i].size(), {0.0, 0.0, 0.0});
+  }
 
   compute_mol_xyz();
   // Print xyz positions for every molecule in mol_xyz to a file called mol.xyz
@@ -714,24 +699,17 @@ void FixBondCreateMol::post_integrate()
 
       // Change the molecule type of the molecule containing atom j
       if (mol_j > mol_i) {
-        fix_mol_list(atom_i, atom_j, mol_i, mol_j);
+        mol_ids_store->fix_mol_list(atom_i, atom_j, mol_i, mol_j);
         molecule_changes.push_back(std::make_pair(mol_j, mol_i));
       } else {
-        fix_mol_list(atom_j, atom_i, mol_j, mol_i);
+        mol_ids_store->fix_mol_list(atom_j, atom_i, mol_j, mol_i);
         molecule_changes.push_back(std::make_pair(mol_i, mol_j));
       }
     }
 
-    // Loop over the molecule ids and assign the molecule index to every atom contained in each list
-    for (int i = 0; i < mol_ids.size(); i++) {
-      for (int j = 0; j < mol_ids[i].size(); j++) {
-        int atom_id = mol_ids[i][j];
-        int atom_index = atom->map(atom_id);
-        if (atom_index >= 0 && atom_index < atom->nlocal) {
-          atom->molecule[atom_index] = i + 1; // Assign molecule index (1-based)
-        }
-      }
-    }
+    mol_ids_store->update_atoms();
+
+    MPI_Barrier(world);
   }
   // tally stats
 
@@ -893,17 +871,6 @@ void FixBondCreateMol::update_topology()
     MPI_Allreduce(&nimpropers,&all,1,MPI_INT,MPI_SUM,world);
     if (!newton_bond) all /= 4;
     atom->nimpropers += all;
-  }
-
-  if (debugflag && me == 0) {
-    std::ofstream proc_file("/Users/s2469797/Documents/fix_bond_create_mol/test/molecule_info" + std::to_string(me) + ".txt");
-    for (int k = 0; k < mol_ids.size(); k++) {
-      proc_file << " Molecule " << k + 1 << " length: " << mol_ids[k].size() << std::endl;
-      for (int l = 0; l < mol_ids[k].size(); l++) {
-        proc_file << "Processor " << me << " Atom ID: " << mol_ids[k][l] << std::endl;
-      }
-    }
-    proc_file.close();
   }
 
 }
@@ -1387,44 +1354,6 @@ void FixBondCreateMol::create_impropers(int m)
   }
 }
 
-void LAMMPS_NS::FixBondCreateMol::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
-{
-  std::vector<int> mol_ids_temp;
-
-  // Check if atom_i is the first or last atom of mol_ids for mol_i
-  bool atom_i_first = (mol_ids[mol_i-1].front() == atom_i);
-  bool atom_i_last = (mol_ids[mol_i-1].back() == atom_i);
-
-  // Check if atom_j is the first or last atom of mol_ids for mol_j
-  bool atom_j_first = (mol_ids[mol_j-1].front() == atom_j);
-  bool atom_j_last = (mol_ids[mol_j-1].back() == atom_j);
-
-  // Copy the molecule ids such that atom_i and atom_j are next to each other
-  if (atom_i_last && atom_j_first) {
-    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
-    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
-  } else if (atom_i_first && atom_j_last) {
-    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
-    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
-  } else if (atom_i_last && atom_j_last) {
-    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
-    std::reverse(mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
-    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
-  } else if (atom_i_first && atom_j_first) {
-    std::reverse(mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
-    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
-    mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
-  }
-
-  // Replace the old molecule ids with the new combined molecule ids
-  mol_ids[mol_i-1] = mol_ids_temp;
-  mol_ids.erase(mol_ids.begin() + mol_j - 1);
-
-  // Replace the old molecule xyz with the new combined molecule xyz
-  mol_xyz[mol_i-1].resize(mol_xyz[mol_i-1].size() + mol_xyz[mol_j-1].size());
-  mol_xyz.erase(mol_xyz.begin() + mol_j - 1);
-}
-
 void FixBondCreateMol::compute_mol_xyz(){
 
   for (int i = 0; i < mol_xyz.size(); i++) {
@@ -1721,50 +1650,4 @@ double FixBondCreateMol::memory_usage()
   bytes += 2*nmax * sizeof(tagint);
   bytes += (double)nmax * sizeof(double);
   return bytes;
-}
-
-void LAMMPS_NS::FixBondCreateMol::write_restart(FILE * fp)
-{
-  int rn = 0;
-  long rlist[1 + 1 + mol_ids.size() + atom->natoms];
-
-  rlist[rn++] = static_cast < long > (update -> ntimestep);
-
-  rlist[rn++] = mol_ids.size();
-
-  for (int i = 0; i < mol_ids.size(); i++) {
-    rlist[rn++] = mol_ids[i].size();
-    for (int j = 0; j < mol_ids[i].size(); j++) {
-      rlist[rn++] = mol_ids[i][j];
-    }
-  }
-
-  if (comm -> me == 0) {
-    int size = rn * sizeof(long);
-    fwrite( & size, sizeof(int), 1, fp);
-    fwrite(rlist, sizeof(long), rn, fp);
-  }
-
-}
-
-void LAMMPS_NS::FixBondCreateMol::restart(char * buf)
-{
-  int rn = 0;
-  long * rlist = (long * ) buf;
-
-  bigint ntimestep_restart = static_cast < bigint > (rlist[rn++]);
-  if (ntimestep_restart != update -> ntimestep)
-    error -> all(FLERR, "Must not reset timestep when restarting fix bond/create/mol");
-
-  bigint nmol = static_cast < bigint > (rlist[rn++]);
-
-  for (int i = 0; i < nmol; i++) {
-    int n = static_cast < int > (rlist[rn++]);
-    std::vector < int > mol_ids_temp;
-    for (int j = 0; j < n; j++) {
-      mol_ids_temp.push_back(static_cast < int > (rlist[rn++]));
-    }
-    mol_ids.push_back(mol_ids_temp);
-  }
-  
 }
