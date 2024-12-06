@@ -86,6 +86,24 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   if (!infile.good()) {
     error->all(FLERR, "Invalid mol_id_file in fix bond/create command");
   }
+
+  if (!infile.good()) {
+    error->all(FLERR, "Invalid mol_id_file in fix bond/create command");
+  }
+
+  std::string line;
+  while (std::getline(infile, line)) {
+    std::istringstream iss(line);
+    std::vector<int> mol;
+    std::vector<std::array<double, 3>> xyz;
+    int id;
+    while (iss >> id) {
+      mol.push_back(id);
+      xyz.push_back({0, 0, 0});
+    }
+    mol_ids.push_back(mol);
+    mol_xyz.push_back(xyz);
+  }
   infile.close();
 
   cutsq = cutoff*cutoff;
@@ -219,6 +237,7 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
 
   //restart flags
   restart_global = 1;
+
 }
 
 /* ---------------------------------------------------------------------- */
@@ -372,28 +391,6 @@ void FixBondCreateMol::post_integrate()
   int *ilist,*jlist,*numneigh,**firstneigh;
   tagint *slist;
 
-  if (update->ntimestep == 1) { 
-    std::ifstream infile(mol_id_file);
-    if (!infile.good()) {
-      error->all(FLERR, "Invalid mol_id_file in fix bond/create command");
-    }
-
-    std::string line;
-    while (std::getline(infile, line)) {
-      std::istringstream iss(line);
-      std::vector<int> mol;
-      std::vector<std::array<double, 3>> xyz;
-      int id;
-      while (iss >> id) {
-        mol.push_back(id);
-        xyz.push_back({0, 0, 0});
-      }
-      mol_ids.push_back(mol);
-      mol_xyz.push_back(xyz);
-    }
-    infile.close();
-  }
-
   if (update->ntimestep % nevery) return;
 
   // check that all procs have needed ghost atoms within ghost cutoff
@@ -516,6 +513,7 @@ void FixBondCreateMol::post_integrate()
       }
 
       if (mol[i] == mol[j]) {
+        std::cout<<"Calculating end to end distance"<<std::endl;
         double max_distance = compute_mic_e2e(mol[i]);
         
         if (debugflag) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
@@ -720,7 +718,7 @@ void FixBondCreateMol::post_integrate()
         molecule_changes.push_back(std::make_pair(mol_j, mol_i));
       } else {
         fix_mol_list(atom_j, atom_i, mol_j, mol_i);
-        molecule_changes.push_back(std::make_pair(mol_j, mol_i));
+        molecule_changes.push_back(std::make_pair(mol_i, mol_j));
       }
     }
 
@@ -1467,7 +1465,7 @@ double FixBondCreateMol::compute_mic_e2e(int molid)
   int mol = molid - 1;
   std::vector<std::array<double, 3>> temp_mol_xyz = mol_xyz[mol];
 
-  for(int i=0; i<temp_mol_xyz[mol].size()-1; i++){
+  for(int i=0; i<temp_mol_xyz.size()-1; i++){
     double dx = temp_mol_xyz[i+1][0] - temp_mol_xyz[i][0];
     double dy = temp_mol_xyz[i+1][1] - temp_mol_xyz[i][1];
     double dz = temp_mol_xyz[i+1][2] - temp_mol_xyz[i][2];
@@ -1497,6 +1495,7 @@ double FixBondCreateMol::compute_mic_e2e(int molid)
         temp_mol_xyz[i+1][2] = temp_mol_xyz[i][2] + dz;   	    
     }
   }
+
 
   //////////////////////////////////////////////////////
   //Compute 3D distance between the two ends of the path
