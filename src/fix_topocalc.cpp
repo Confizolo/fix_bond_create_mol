@@ -148,8 +148,10 @@ void FixTOPOCALC::init() {
 /*--------------------------------------------*/
 void FixTOPOCALC::post_integrate() {
 
+  if (update->ntimestep % nevery) return;
+
+  compute_mol_xyz();
   if (dump_topo) {
-    if (update->ntimestep % nevery) return;
     std::ofstream dumpFile(dumpFilestr);
     if (!dumpFile.is_open()) {
       error->all(FLERR, "Could not open dump file in fix TOPOCALC");
@@ -171,6 +173,7 @@ void FixTOPOCALC::post_integrate() {
 void FixTOPOCALC::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
 {
   std::vector<int> mol_ids_temp;
+  std::vector<std::array<double, 3>> mol_xyz_temp;
 
   // Check if atom_i is the first or last atom of mol_ids for mol_i
   bool atom_i_first = (mol_ids[mol_i-1].front() == atom_i);
@@ -180,30 +183,82 @@ void FixTOPOCALC::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
   bool atom_j_first = (mol_ids[mol_j-1].front() == atom_j);
   bool atom_j_last = (mol_ids[mol_j-1].back() == atom_j);
 
-  // Copy the molecule ids such that atom_i and atom_j are next to each other
+  // Copy the molecule ids and positions such that atom_i and atom_j are next to each other
   if (atom_i_last && atom_j_first) {
     mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
     mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
+    mol_xyz_temp.insert(mol_xyz_temp.end(), mol_xyz[mol_i-1].begin(), mol_xyz[mol_i-1].end());
+    mol_xyz_temp.insert(mol_xyz_temp.end(), mol_xyz[mol_j-1].begin(), mol_xyz[mol_j-1].end());
   } else if (atom_i_first && atom_j_last) {
     mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
     mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
+    mol_xyz_temp.insert(mol_xyz_temp.end(), mol_xyz[mol_j-1].begin(), mol_xyz[mol_j-1].end());
+    mol_xyz_temp.insert(mol_xyz_temp.end(), mol_xyz[mol_i-1].begin(), mol_xyz[mol_i-1].end());
   } else if (atom_i_last && atom_j_last) {
     mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
     std::reverse(mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
     mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
+    mol_xyz_temp.insert(mol_xyz_temp.end(), mol_xyz[mol_i-1].begin(), mol_xyz[mol_i-1].end());
+    std::reverse(mol_xyz[mol_j-1].begin(), mol_xyz[mol_j-1].end());
+    mol_xyz_temp.insert(mol_xyz_temp.end(), mol_xyz[mol_j-1].begin(), mol_xyz[mol_j-1].end());
   } else if (atom_i_first && atom_j_first) {
     std::reverse(mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
     mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
     mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
+    std::reverse(mol_xyz[mol_i-1].begin(), mol_xyz[mol_i-1].end());
+    mol_xyz_temp.insert(mol_xyz_temp.end(), mol_xyz[mol_i-1].begin(), mol_xyz[mol_i-1].end());
+    mol_xyz_temp.insert(mol_xyz_temp.end(), mol_xyz[mol_j-1].begin(), mol_xyz[mol_j-1].end());
   }
 
-  // Replace the old molecule ids with the new combined molecule ids
+  // Replace the old molecule ids and positions with the new combined molecule ids and positions
   mol_ids[mol_i-1] = mol_ids_temp;
+  mol_xyz[mol_i-1] = mol_xyz_temp;
   mol_ids.erase(mol_ids.begin() + mol_j - 1);
+  mol_xyz.erase(mol_xyz.begin() + mol_j - 1);
 
 }
 
-std::vector<std::vector<int>> LAMMPS_NS::FixTOPOCALC::get_mol_ids()
+void FixTOPOCALC::compute_mol_xyz(){
+
+  for (int i = 0; i < mol_xyz.size(); i++) {
+    std::vector<int> ncounts_temp(mol_xyz[i].size(), 0);
+    for (int j = 0; j < mol_xyz[i].size(); j++) {
+      int mapped_catom = atom->map(mol_ids[i][j]);
+      if ((mapped_catom >=0) && (mapped_catom < atom->nlocal)){
+        mol_xyz[i][j][0] = atom->x[mapped_catom][0];
+        mol_xyz[i][j][1] = atom->x[mapped_catom][1];
+        mol_xyz[i][j][2] = atom->x[mapped_catom][2];
+        ncounts_temp[j] += 1;
+      }
+      else{
+        mol_xyz[i][j][0] = 0.0;
+        mol_xyz[i][j][1] = 0.0;
+        mol_xyz[i][j][2] = 0.0;
+      }
+    } 
+
+    // Sum the molecule positions across all processors
+    for (int j = 0; j < mol_xyz[i].size(); j++) {
+      double local_pos[3] = {mol_xyz[i][j][0], mol_xyz[i][j][1], mol_xyz[i][j][2]};
+      double global_pos[3];
+
+      MPI_Allreduce(local_pos, global_pos, 3, MPI_DOUBLE, MPI_SUM, world);
+      MPI_Allreduce(&ncounts_temp[j], &ncounts_temp[j], 1, MPI_INT, MPI_SUM, world);
+      MPI_Barrier(world);
+
+      mol_xyz[i][j][0] = global_pos[0]/ncounts_temp[j];
+      mol_xyz[i][j][1] = global_pos[1]/ncounts_temp[j];
+      mol_xyz[i][j][2] = global_pos[2]/ncounts_temp[j];
+    }
+  }
+}
+
+std::vector<std::vector<std::array<double,3>>> FixTOPOCALC::get_mol_xys()
+{
+return mol_xyz;
+}
+
+std::vector<std::vector<int>> FixTOPOCALC::get_mol_ids()
 {
   return mol_ids;
 }

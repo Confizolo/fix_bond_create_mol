@@ -434,7 +434,7 @@ void FixBondCreateMol::post_integrate()
     mol_xyz[i].resize(mol_ids[i].size(), {0.0, 0.0, 0.0});
   }
 
-  compute_mol_xyz();
+  mol_xyz = mol_ids_store->get_mol_xys();
   // Print xyz positions for every molecule in mol_xyz to a file called mol.xyz
 
   std::vector<std::vector<int>> ligation_events;
@@ -499,7 +499,7 @@ void FixBondCreateMol::post_integrate()
 
       if (mol[i] == mol[j]) {
         std::cout<<"Calculating end to end distance"<<std::endl;
-        double max_distance = compute_mic_e2e(mol[i]);
+        double max_distance = compute_mic_e2e(mol_xyz[mol[i]-1]);
         
         if (debugflag) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
         if (max_distance < domain->xprd - epsilon) {
@@ -697,6 +697,44 @@ void FixBondCreateMol::post_integrate()
         }
       }
 
+      if (mol_i == mol_j) {
+
+        mol_xyz = mol_ids_store->get_mol_xys();
+        // If the atoms are already in the same molecule, skip
+        double max_distance = compute_mic_e2e(mol_xyz[mol_i-1]);
+        
+        if (debugflag) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
+        if (max_distance > domain->xprd - epsilon) {
+            // Delete the bond just created between atom i and atom j
+            int atom_map = (atom_i < atom_j) ? atom->map(atom_i) : atom->map(atom_j);
+            int batom = (atom_i < atom_j) ? atom_j : atom_i;
+
+            if ((atom_map >= 0) && (atom_map < atom->nlocal)) {
+              // Find the bond index in atom_min's bond list
+              int bond_index = -1;
+              for (int b = 0; b < num_bond[atom_map]; ++b) {
+                if (bond_atom[atom_map][b] == batom) {
+                  bond_index = b;
+                  break;
+                }
+              }
+              // Remove the bond from atom_min's bond list
+              if (bond_index != -1) {
+                for (int b = bond_index; b < num_bond[atom_map] - 1; ++b) {
+                  bond_atom[atom_map][b] = bond_atom[atom_map][b + 1];
+                  bond_type[atom_map][b] = bond_type[atom_map][b + 1];
+                }
+                --num_bond[atom_map];
+              }
+
+              // Decrement bond counts
+              --bondcount[atom_map];
+            }
+          }
+
+        continue;
+        }
+      
       // Change the molecule type of the molecule containing atom j
       if (mol_j > mol_i) {
         mol_ids_store->fix_mol_list(atom_i, atom_j, mol_i, mol_j);
@@ -1354,45 +1392,8 @@ void FixBondCreateMol::create_impropers(int m)
   }
 }
 
-void FixBondCreateMol::compute_mol_xyz(){
-
-  for (int i = 0; i < mol_xyz.size(); i++) {
-    std::vector<int> ncounts_temp(mol_xyz[i].size(), 0);
-    for (int j = 0; j < mol_xyz[i].size(); j++) {
-      int mapped_catom = atom->map(mol_ids[i][j]);
-      if ((mapped_catom >=0) && (mapped_catom < atom->nlocal)){
-        mol_xyz[i][j][0] = atom->x[mapped_catom][0];
-        mol_xyz[i][j][1] = atom->x[mapped_catom][1];
-        mol_xyz[i][j][2] = atom->x[mapped_catom][2];
-        ncounts_temp[j] += 1;
-      }
-      else{
-        mol_xyz[i][j][0] = 0.0;
-        mol_xyz[i][j][1] = 0.0;
-        mol_xyz[i][j][2] = 0.0;
-      }
-    } 
-
-    // Sum the molecule positions across all processors
-    for (int j = 0; j < mol_xyz[i].size(); j++) {
-      double local_pos[3] = {mol_xyz[i][j][0], mol_xyz[i][j][1], mol_xyz[i][j][2]};
-      double global_pos[3];
-
-      MPI_Allreduce(local_pos, global_pos, 3, MPI_DOUBLE, MPI_SUM, world);
-      MPI_Allreduce(&ncounts_temp[j], &ncounts_temp[j], 1, MPI_INT, MPI_SUM, world);
-      MPI_Barrier(world);
-
-      mol_xyz[i][j][0] = global_pos[0]/ncounts_temp[j];
-      mol_xyz[i][j][1] = global_pos[1]/ncounts_temp[j];
-      mol_xyz[i][j][2] = global_pos[2]/ncounts_temp[j];
-    }
-  }
-}
-
-double FixBondCreateMol::compute_mic_e2e(int molid)
+double FixBondCreateMol::compute_mic_e2e(std::vector<std::array<double, 3>> temp_mol_xyz)
 {
-  int mol = molid - 1;
-  std::vector<std::array<double, 3>> temp_mol_xyz = mol_xyz[mol];
 
   for(int i=0; i<temp_mol_xyz.size()-1; i++){
     double dx = temp_mol_xyz[i+1][0] - temp_mol_xyz[i][0];

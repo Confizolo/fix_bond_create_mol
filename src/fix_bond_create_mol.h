@@ -95,8 +95,7 @@ class FixBondCreateMol : public Fix {
   void create_angles(int);
   void create_dihedrals(int);
   void create_impropers(int);
-  void compute_mol_xyz();
-  double compute_mic_e2e(int);
+  double compute_mic_e2e(std::vector<std::array<double, 3>>);
   int dedup(int, int, tagint *);
 
   virtual int constrain(int, int, double, double) { return 1; }
