@@ -733,13 +733,13 @@ void FixBondCreateMol::post_integrate()
           }
 
         continue;
-        }
+      }
       
       // Change the molecule type of the molecule containing atom j
       if (mol_j > mol_i) {
         mol_ids_store->fix_mol_list(atom_i, atom_j, mol_i, mol_j);
         molecule_changes.push_back(std::make_pair(mol_j, mol_i));
-      } else {
+      } else if (mol_i > mol_j) {
         mol_ids_store->fix_mol_list(atom_j, atom_i, mol_j, mol_i);
         molecule_changes.push_back(std::make_pair(mol_i, mol_j));
       }
