@@ -104,13 +104,26 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
     while (std::getline(infile, line)) {
       std::istringstream iss(line);
       std::vector<int> mol;
+      std::vector<std::array<double, 3>> txyz;
+
       int id;
       while (iss >> id) {
         mol.push_back(id);
+        txyz.push_back({0, 0, 0});
       }
       mol_ids.push_back(mol);
+      mol_xyz.push_back(txyz);
     }
     infile.close();
+    
+    int total_atoms_in_mol_ids = 0;
+    for (const auto& mol : mol_ids) {
+      total_atoms_in_mol_ids += mol.size();
+    }
+
+    if (total_atoms_in_mol_ids < atom->natoms) {
+      error->all(FLERR, "The number of all the indexes in mol_ids is smaller than the number of atoms");
+    }
     
     dump_topo = utils::inumeric(FLERR, arg[4], false, lmp);
     if (dump_topo){
@@ -174,7 +187,7 @@ void FixTOPOCALC::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
 {
   std::vector<int> mol_ids_temp;
   std::vector<std::array<double, 3>> mol_xyz_temp;
-
+  
   // Check if atom_i is the first or last atom of mol_ids for mol_i
   bool atom_i_first = (mol_ids[mol_i-1].front() == atom_i);
   bool atom_i_last = (mol_ids[mol_i-1].back() == atom_i);

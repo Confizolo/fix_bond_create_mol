@@ -506,6 +506,7 @@ void FixBondCreateMol::post_integrate()
           possible = 1;
         }
         else {
+          if (debugflag && me==0) std::cout << "Recjected cyclisation" << std::endl;
           possible = 0;
         }
       } 
@@ -635,7 +636,7 @@ void FixBondCreateMol::post_integrate()
   MPI_Allreduce(&local_ligation_events, &total_ligation_events, 1, MPI_INT, MPI_SUM, world);
   
   if (total_ligation_events > 0){
-    if (debugflag) std::cout<<"Processor "<<me<<" has "<<total_ligation_events<<" ligation events"<<std::endl;
+    if (debugflag) std::cout<<"Processor "<<me<<" has "<<local_ligation_events<<" ligation events"<<std::endl;
     
     int world_size;
     MPI_Comm_size(world, &world_size);
@@ -692,8 +693,14 @@ void FixBondCreateMol::post_integrate()
         if (mol_i == change.first) {
           mol_i = change.second;
         }
+        else if (mol_i > change.first) {
+          mol_i -= 1;
+        }
         if (mol_j == change.first) {
           mol_j = change.second;
+        }
+        else if (mol_j > change.first) {
+          mol_j -= 1;
         }
       }
 
@@ -703,8 +710,10 @@ void FixBondCreateMol::post_integrate()
         // If the atoms are already in the same molecule, skip
         double max_distance = compute_mic_e2e(mol_xyz[mol_i-1]);
         
-        if (debugflag) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
+        if (debugflag && me==0) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
         if (max_distance > domain->xprd - epsilon) {
+
+            if (debugflag && me==0) std::cout << "Recjected cyclisation" << std::endl;
             // Delete the bond just created between atom i and atom j
             int atom_map = (atom_i < atom_j) ? atom->map(atom_i) : atom->map(atom_j);
             int batom = (atom_i < atom_j) ? atom_j : atom_i;
@@ -729,10 +738,17 @@ void FixBondCreateMol::post_integrate()
 
               // Decrement bond counts
               --bondcount[atom_map];
+
+              atom->type[atom_map] = iatomtype;
+            }
+
+            int atom_mapj = atom->map(atom_j);
+
+            if ((atom_mapj >= 0) && (atom_mapj < atom->nlocal)) {
+              atom->type[atom_mapj] = jatomtype;
             }
           }
 
-        continue;
       }
       
       // Change the molecule type of the molecule containing atom j
@@ -743,6 +759,7 @@ void FixBondCreateMol::post_integrate()
         mol_ids_store->fix_mol_list(atom_j, atom_i, mol_j, mol_i);
         molecule_changes.push_back(std::make_pair(mol_i, mol_j));
       }
+
     }
 
     mol_ids_store->update_atoms();
