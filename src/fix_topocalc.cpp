@@ -163,13 +163,6 @@ void FixTOPOCALC::post_integrate() {
 
   if (update->ntimestep % nevery) return;
 
-  std::cout << "mol_ids are :" << std::endl;
-  for (const auto& mol : mol_ids) {
-    for (const auto& id : mol) {
-      std::cout << id << " ";
-    }
-    std::cout << std::endl;
-  }
   compute_mol_xyz();
   if (dump_topo) {
     std::ofstream dumpFile(dumpFilestr);
