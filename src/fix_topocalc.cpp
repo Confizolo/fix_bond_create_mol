@@ -163,6 +163,13 @@ void FixTOPOCALC::post_integrate() {
 
   if (update->ntimestep % nevery) return;
 
+  std::cout << "mol_ids are :" << std::endl;
+  for (const auto& mol : mol_ids) {
+    for (const auto& id : mol) {
+      std::cout << id << " ";
+    }
+    std::cout << std::endl;
+  }
   compute_mol_xyz();
   if (dump_topo) {
     std::ofstream dumpFile(dumpFilestr);
@@ -335,13 +342,18 @@ void FixTOPOCALC::restart(char * buf)
 
   bigint nmol = static_cast < bigint > (rlist[rn++]);
 
+  mol_ids.clear();
+  mol_xyz.clear();
   for (int i = 0; i < nmol; i++) {
     int n = static_cast < int > (rlist[rn++]);
     std::vector < int > mol_ids_temp;
+    std::vector <std::array<double, 3>> mol_xyz_temp;
     for (int j = 0; j < n; j++) {
       mol_ids_temp.push_back(static_cast < int > (rlist[rn++]));
+      mol_xyz_temp.push_back({0, 0, 0});
     }
     mol_ids.push_back(mol_ids_temp);
+    mol_xyz.push_back(mol_xyz_temp);
   }
   
 }
