@@ -40,7 +40,7 @@ namespace LAMMPS_NS
       void post_integrate() override;
       void fix_mol_list(int, int, int, int);
       void compute_mol_xyz();
-      std::vector<std::vector<int>> get_mol_ids();
+      int get_atom_id(int,int);
       int get_mol_id(int);
       std::vector<std::vector<std::array<double, 3>>> get_mol_xys();
       void update_atoms();
@@ -54,6 +54,7 @@ namespace LAMMPS_NS
       std::vector<int> atom_to_mol;
       std::vector<std::vector<std::array<double, 3>>> mol_xyz;
       int nevery;
+      int last_update_xyz;
       std::string dumpFilestr;
       bool dump_topo;
    };

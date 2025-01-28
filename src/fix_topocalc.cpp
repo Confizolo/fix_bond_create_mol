@@ -141,6 +141,8 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
       dumpFilestr = arg[6];
     }
 
+    last_update_xyz = 0;
+    
     // Flag to activate dump in restart file of fix smc structure
     restart_global = 1;
 
@@ -172,7 +174,6 @@ void FixTOPOCALC::post_integrate() {
 
   if (update->ntimestep % nevery) return;
 
-  compute_mol_xyz();
   if (dump_topo) {
     std::ofstream dumpFile(dumpFilestr);
     if (!dumpFile.is_open()) {
@@ -247,6 +248,8 @@ void FixTOPOCALC::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
 
 void FixTOPOCALC::compute_mol_xyz(){
 
+  if (last_update_xyz == update->ntimestep) return;
+  
   for (int i = 0; i < mol_xyz.size(); i++) {
     std::vector<int> ncounts_temp(mol_xyz[i].size(), 0);
     for (int j = 0; j < mol_xyz[i].size(); j++) {
@@ -278,11 +281,25 @@ void FixTOPOCALC::compute_mol_xyz(){
       mol_xyz[i][j][2] = global_pos[2]/ncounts_temp[j];
     }
   }
+
+  last_update_xyz = update->ntimestep;
 }
 
-std::vector<std::vector<int>> FixTOPOCALC::get_mol_ids()
+int FixTOPOCALC::get_atom_id(int mol, int index)
 {
-  return mol_ids;
+  if (mol > mol_ids.size()) {
+    error->all(FLERR, "Molecule index out of bounds in get_atom_id");
+  }
+
+  else if (abs(index) > mol_ids[mol-1].size()) {
+    error->all(FLERR, "Index out of bounds in get_atom_id");
+  }
+
+  else if (index < 0) {
+    index = mol_ids[mol-1].size() + index;
+  }
+
+  return mol_ids[mol-1][index];
 }
 
 int FixTOPOCALC::get_mol_id(int atom_id)

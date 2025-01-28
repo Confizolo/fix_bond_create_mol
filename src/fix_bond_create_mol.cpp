@@ -428,13 +428,6 @@ void FixBondCreateMol::post_integrate()
   int *mask = atom->mask;
   int *type = atom->type;
 
-  mol_ids = mol_ids_store->get_mol_ids(); 
-  mol_xyz.resize(mol_ids.size());
-  for (size_t i = 0; i < mol_ids.size(); ++i) {
-    mol_xyz[i].resize(mol_ids[i].size(), {0.0, 0.0, 0.0});
-  }
-
-  mol_xyz = mol_ids_store->get_mol_xys();
   // Print xyz positions for every molecule in mol_xyz to a file called mol.xyz
 
   std::vector<std::vector<int>> ligation_events;
@@ -496,21 +489,6 @@ void FixBondCreateMol::post_integrate()
         constrainpass = constrain(i,j,amin,amax);
         if (!constrainpass) continue;
       }
-
-      if (mol_ids_store->get_mol_id(tag[i]) == mol_ids_store->get_mol_id(tag[j])) {
-        
-        std::cout<<"Calculating end to end distance"<<std::endl;
-        double max_distance = compute_mic_e2e(mol_xyz[mol_ids_store->get_mol_id(tag[i])-1]);
-        
-        if (debugflag) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
-        if (max_distance < domain->xprd - epsilon) {
-          possible = 1;
-        }
-        else {
-          if (debugflag && me==0) std::cout << "Recjected cyclisation" << std::endl;
-          possible = 0;
-        }
-      } 
 
       if (!possible) continue;
 
@@ -622,11 +600,10 @@ void FixBondCreateMol::post_integrate()
     if (tag[i] < tag[j]){
       ncreate++;
 
-      if (mol_ids_store->get_mol_id(tag[i]) != mol_ids_store->get_mol_id(tag[j])) {
-        // Save the atoms and molecules involved in bond creation
-        std::vector<int> created_info = {tag[i], tag[j], mol_ids_store->get_mol_id(tag[i]), mol_ids_store->get_mol_id(tag[j])};
-        ligation_events.push_back(created_info);
-      }
+      // Save the atoms and molecules involved in bond creation
+      std::vector<int> created_info = {tag[i], tag[j], mol_ids_store->get_mol_id(tag[i]), mol_ids_store->get_mol_id(tag[j])};
+      ligation_events.push_back(created_info);
+
       if (debugflag) std::cout << "Ligation event in processor " << me << " at timestep " << update->ntimestep << " between atoms " << tag[i] << " and " << tag[j] << " with molecule id " << mol_ids_store->get_mol_id(tag[i]) << " and " << mol_ids_store->get_mol_id(tag[j]) << std::endl;
     }
   }
@@ -707,47 +684,19 @@ void FixBondCreateMol::post_integrate()
 
       if (mol_i == mol_j) {
 
+        mol_ids_store->compute_mol_xyz();
         mol_xyz = mol_ids_store->get_mol_xys();
+        
         // If the atoms are already in the same molecule, skip
         double max_distance = compute_mic_e2e(mol_xyz[mol_i-1]);
         
         if (debugflag && me==0) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
-        if (max_distance > domain->xprd - epsilon) {
-
-            if (debugflag && me==0) std::cout << "Recjected cyclisation" << std::endl;
+          if (max_distance > domain->xprd - epsilon) {
+            if (debugflag && me==0) std::cout << "Rejected cyclisation" << std::endl;
             // Delete the bond just created between atom i and atom j
-            int atom_map = (atom_i < atom_j) ? atom->map(atom_i) : atom->map(atom_j);
-            int batom = (atom_i < atom_j) ? atom_j : atom_i;
 
-            if ((atom_map >= 0) && (atom_map < atom->nlocal)) {
-              // Find the bond index in atom_min's bond list
-              int bond_index = -1;
-              for (int b = 0; b < num_bond[atom_map]; ++b) {
-                if (bond_atom[atom_map][b] == batom) {
-                  bond_index = b;
-                  break;
-                }
-              }
-              // Remove the bond from atom_min's bond list
-              if (bond_index != -1) {
-                for (int b = bond_index; b < num_bond[atom_map] - 1; ++b) {
-                  bond_atom[atom_map][b] = bond_atom[atom_map][b + 1];
-                  bond_type[atom_map][b] = bond_type[atom_map][b + 1];
-                }
-                --num_bond[atom_map];
-              }
-
-              // Decrement bond counts
-              --bondcount[atom_map];
-
-              atom->type[atom_map] = iatomtype;
-            }
-
-            int atom_mapj = atom->map(atom_j);
-
-            if ((atom_mapj >= 0) && (atom_mapj < atom->nlocal)) {
-              atom->type[atom_mapj] = jatomtype;
-            }
+            remove_bond(atom_i, atom_j, iatomtype);
+            remove_bond(atom_j, atom_i, jatomtype);
           }
 
       }
@@ -1107,6 +1056,76 @@ void FixBondCreateMol::create_angles(int m)
   }
 
   atom->num_angle[m] = num_angle;
+}
+
+void FixBondCreateMol::remove_bond(int atom1, int atom2, int atom_type){
+  
+  int atom_map1 = atom->map(atom1);
+  int atom_map2 = atom->map(atom2);
+
+  tagint *slist;
+  tagint *tag = atom->tag;
+  tagint **bond_atom = atom->bond_atom;
+  int *num_bond = atom->num_bond;
+  int **bond_type = atom->bond_type;
+
+  int **nspecial = atom->nspecial;
+  tagint **special = atom->special;
+
+  int m,n,n1,n2,n3;
+  if (!force->newton_bond || atom1 < atom2){
+    if ((atom_map1 >= 0) && (atom_map1 < atom->nlocal)) {
+      // Find the bond index in atom_min's bond list
+      int bond_index = -1;
+      for (int b = 0; b < num_bond[atom_map1]; ++b) {
+        if (bond_atom[atom_map1][b] == atom2) {
+          bond_index = b;
+          break;
+        }
+      }
+      // Remove the bond from atom_min's bond list
+      if (bond_index != -1) {
+        for (int b = bond_index; b < num_bond[atom_map1] - 1; ++b) {
+          bond_atom[atom_map1][b] = bond_atom[atom_map1][b + 1];
+          bond_type[atom_map1][b] = bond_type[atom_map1][b + 1];
+        }
+        --num_bond[atom_map1];
+      }
+
+      // Decrement bond counts
+      --bondcount[atom_map1];
+
+    }
+  }
+
+  if ((atom_map1 >= 0) && (atom_map1 < atom->nlocal)) {
+    atom->type[atom_map1] = atom_type;
+    
+    slist = special[atom_map1];
+    n1 = nspecial[atom_map1][0];
+    n2 = nspecial[atom_map1][1];
+    n3 = nspecial[atom_map1][2];
+    for (m = n1; m < n3; m++)
+      if (slist[m] == tag[atom_map2]) break;
+    if (m < n3) {
+      for (n = m; n < n3-1; n++) slist[n] = slist[n-1];
+      n3++;
+      if (m < n2) n2++;
+    }
+
+    for (m = n3; m > n1; m--) slist[m] = slist[m+1];
+    slist[n1] = 0;
+    nspecial[atom_map1][0] = n1-1;
+    nspecial[atom_map1][1] = n2-1;
+    nspecial[atom_map1][2] = n3-1;
+
+    // remove created bond partners and count the created bond once
+
+    finalpartner[atom_map1] = 0;
+    finalpartner[atom_map2] = 0;
+
+    if (atom1 < atom2) ncreate--;
+  }
 }
 
 /* ----------------------------------------------------------------------
