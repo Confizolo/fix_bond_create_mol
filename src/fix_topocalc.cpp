@@ -174,7 +174,7 @@ void FixTOPOCALC::post_integrate() {
 
   compute_mol_xyz();
   if (dump_topo) {
-    std::ofstream dumpFile(dumpFilestr + std::to_string(update->ntimestep));
+    std::ofstream dumpFile(dumpFilestr);
     if (!dumpFile.is_open()) {
       error->all(FLERR, "Could not open dump file in fix TOPOCALC");
     }
