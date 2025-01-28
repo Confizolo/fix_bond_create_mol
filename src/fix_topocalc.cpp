@@ -116,6 +116,14 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
     }
     infile.close();
     
+    atom_to_mol.resize(atom->natoms + 1, -1);
+    // Create a map from atom id to molecule id
+    for (int i = 0; i < mol_ids.size(); i++) {
+      for (int j = 0; j < mol_ids[i].size(); j++) {
+      atom_to_mol[mol_ids[i][j]-1] = i + 1;
+      }
+    }
+    
     int total_atoms_in_mol_ids = 0;
     for (const auto& mol : mol_ids) {
       total_atoms_in_mol_ids += mol.size();
@@ -166,7 +174,7 @@ void FixTOPOCALC::post_integrate() {
 
   compute_mol_xyz();
   if (dump_topo) {
-    std::ofstream dumpFile(dumpFilestr);
+    std::ofstream dumpFile(dumpFilestr + std::to_string(update->ntimestep));
     if (!dumpFile.is_open()) {
       error->all(FLERR, "Could not open dump file in fix TOPOCALC");
     }
@@ -188,7 +196,7 @@ void FixTOPOCALC::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
 {
   std::vector<int> mol_ids_temp;
   std::vector<std::array<double, 3>> mol_xyz_temp;
-  
+
   // Check if atom_i is the first or last atom of mol_ids for mol_i
   bool atom_i_first = (mol_ids[mol_i-1].front() == atom_i);
   bool atom_i_last = (mol_ids[mol_i-1].back() == atom_i);
@@ -230,6 +238,11 @@ void FixTOPOCALC::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
   mol_ids.erase(mol_ids.begin() + mol_j - 1);
   mol_xyz.erase(mol_xyz.begin() + mol_j - 1);
 
+  for (int i = 0; i < mol_ids.size(); i++) {
+    for (int j = 0; j < mol_ids[i].size(); j++) {
+    atom_to_mol[mol_ids[i][j]-1] = i + 1;
+    }
+  }
 }
 
 void FixTOPOCALC::compute_mol_xyz(){
@@ -267,15 +280,21 @@ void FixTOPOCALC::compute_mol_xyz(){
   }
 }
 
+std::vector<std::vector<int>> FixTOPOCALC::get_mol_ids()
+{
+  return mol_ids;
+}
+
+int FixTOPOCALC::get_mol_id(int atom_id)
+{
+  return atom_to_mol[atom_id-1];
+}
+
 std::vector<std::vector<std::array<double,3>>> FixTOPOCALC::get_mol_xys()
 {
 return mol_xyz;
 }
 
-std::vector<std::vector<int>> FixTOPOCALC::get_mol_ids()
-{
-  return mol_ids;
-}
 
 void FixTOPOCALC::update_atoms()
 {
@@ -284,9 +303,6 @@ void FixTOPOCALC::update_atoms()
     for (int j = 0; j < mol_ids[i].size(); j++) {
       int atom_id = mol_ids[i][j];
       int atom_index = atom->map(atom_id);
-      if (atom_index >= 0 && atom_index < atom->nlocal) {
-        atom->molecule[atom_index] = i + 1; // Assign molecule index (1-based)
-      }
     }
   }
 }

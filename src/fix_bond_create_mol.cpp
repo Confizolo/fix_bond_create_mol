@@ -497,9 +497,10 @@ void FixBondCreateMol::post_integrate()
         if (!constrainpass) continue;
       }
 
-      if (mol[i] == mol[j]) {
+      if (mol_ids_store->get_mol_id(tag[i]) == mol_ids_store->get_mol_id(tag[j])) {
+        
         std::cout<<"Calculating end to end distance"<<std::endl;
-        double max_distance = compute_mic_e2e(mol_xyz[mol[i]-1]);
+        double max_distance = compute_mic_e2e(mol_xyz[mol_ids_store->get_mol_id(tag[i])-1]);
         
         if (debugflag) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
         if (max_distance < domain->xprd - epsilon) {
@@ -621,12 +622,12 @@ void FixBondCreateMol::post_integrate()
     if (tag[i] < tag[j]){
       ncreate++;
 
-      if (mol[i] != mol[j]) {
+      if (mol_ids_store->get_mol_id(tag[i]) != mol_ids_store->get_mol_id(tag[j])) {
         // Save the atoms and molecules involved in bond creation
-        std::vector<int> created_info = {tag[i], tag[j], mol[i], mol[j]};
+        std::vector<int> created_info = {tag[i], tag[j], mol_ids_store->get_mol_id(tag[i]), mol_ids_store->get_mol_id(tag[j])};
         ligation_events.push_back(created_info);
       }
-      if (debugflag) std::cout << "Ligation event in processor " << me << " between atoms " << tag[i] << " and " << tag[j] << std::endl;
+      if (debugflag) std::cout << "Ligation event in processor " << me << " at timestep " << update->ntimestep << " between atoms " << tag[i] << " and " << tag[j] << " with molecule id " << mol_ids_store->get_mol_id(tag[i]) << " and " << mol_ids_store->get_mol_id(tag[j]) << std::endl;
     }
   }
 
@@ -636,7 +637,7 @@ void FixBondCreateMol::post_integrate()
   MPI_Allreduce(&local_ligation_events, &total_ligation_events, 1, MPI_INT, MPI_SUM, world);
   
   if (total_ligation_events > 0){
-    if (debugflag) std::cout<<"Processor "<<me<<" has "<<local_ligation_events<<" ligation events"<<std::endl;
+    // if (debugflag) std::cout<<"At timestep " << update->ntimestep << " Processor "<<me<<" has "<<local_ligation_events<<" ligation events"<<std::endl;
     
     int world_size;
     MPI_Comm_size(world, &world_size);
@@ -672,9 +673,9 @@ void FixBondCreateMol::post_integrate()
 
     // Print all ligation events
     if (me == 0 && debugflag) {
-      std::cout << "All ligation events:" << std::endl;
+      std::cout << "Ligation events at timestep " << update->ntimestep << " for atom types " << iatomtype << " and " << iatomtype << " are " << total_ligation_events << std::endl;
       for (const auto& event : all_ligation_events) {
-        std::cout << "Atoms " << event[0] << " and " << event[1] 
+        std::cout << "At timestep " << update->ntimestep << " Atoms " << event[0] << " and " << event[1] 
                   << " from molecules " << event[2] << " and " << event[3] 
                   << " formed a bond." << std::endl;
       }

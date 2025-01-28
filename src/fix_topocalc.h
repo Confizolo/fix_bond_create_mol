@@ -41,6 +41,7 @@ namespace LAMMPS_NS
       void fix_mol_list(int, int, int, int);
       void compute_mol_xyz();
       std::vector<std::vector<int>> get_mol_ids();
+      int get_mol_id(int);
       std::vector<std::vector<std::array<double, 3>>> get_mol_xys();
       void update_atoms();
       double memory_usage() override;
@@ -50,6 +51,7 @@ namespace LAMMPS_NS
    private:
       std::string mol_id_file;
       std::vector<std::vector<int>> mol_ids;
+      std::vector<int> atom_to_mol;
       std::vector<std::vector<std::array<double, 3>>> mol_xyz;
       int nevery;
       std::string dumpFilestr;
