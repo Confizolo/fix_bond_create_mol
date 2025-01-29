@@ -86,9 +86,9 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
     // Number of arguments for the fix. The first three arguments are parsed by Fix base class constructor.
     // The rest are specific to this fix. 7 are mandatory
     // 4. mol_id_file: file containing initial topology information on the molecules
-    // 5. nevery: every how many times to dump
-    // 6. dump_topo: bool to dump topology information
-    // 7. dumpFilestr: name of file to use for dumping
+    // 5. dump_topo: bool to dump topology information
+    // 6. dumpFilestr: name of file to use for dumping
+    // 7. nevery: every how many times to dump
 
     if ((narg < 4)) error -> all(FLERR, "Illegal fix TOPOCALC command");
 
@@ -133,12 +133,12 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
       error->all(FLERR, "The number of all the indexes in mol_ids is smaller than the number of atoms");
     }
 
-    nevery = utils::inumeric(FLERR, arg[4], false, lmp);
-    if (nevery <= 0) error -> all(FLERR, "Illegal fix TOPOCALC command");    
+    dump_topo = utils::inumeric(FLERR, arg[4], false, lmp);
 
-    dump_topo = utils::inumeric(FLERR, arg[5], false, lmp);
     if (dump_topo){
-      dumpFilestr = arg[6];
+      dumpFilestr = arg[5];
+      nevery = utils::inumeric(FLERR, arg[6], false, lmp);
+      if (nevery <= 0) error -> all(FLERR, "Illegal fix TOPOCALC command");
     }
 
     last_update_xyz = 0;
