@@ -382,6 +382,12 @@ void FixTOPOCALC::restart(char * buf)
     mol_ids.push_back(mol_ids_temp);
     mol_xyz.push_back(mol_xyz_temp);
   }
+
+  for (int i = 0; i < mol_ids.size(); i++) {
+    for (int j = 0; j < mol_ids[i].size(); j++) {
+      atom_to_mol[mol_ids[i][j]-1] = i + 1;
+      }
+    }
   
 }
 
