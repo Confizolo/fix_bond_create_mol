@@ -232,6 +232,9 @@ void FixTOPOCALC::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
     mol_xyz_temp.insert(mol_xyz_temp.end(), mol_xyz[mol_i-1].begin(), mol_xyz[mol_i-1].end());
     mol_xyz_temp.insert(mol_xyz_temp.end(), mol_xyz[mol_j-1].begin(), mol_xyz[mol_j-1].end());
   }
+  else {
+    error->all(FLERR, "Atoms are not adjacent in the molecule list");
+  }
 
   // Replace the old molecule ids and positions with the new combined molecule ids and positions
   mol_ids[mol_i-1] = mol_ids_temp;
