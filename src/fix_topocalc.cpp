@@ -141,7 +141,7 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
       if (nevery <= 0) error -> all(FLERR, "Illegal fix TOPOCALC command");
     }
 
-    last_update_xyz = 0;
+    last_update_xyz = -1;
     
     // Flag to activate dump in restart file of fix smc structure
     restart_global = 1;
