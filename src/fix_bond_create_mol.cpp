@@ -546,59 +546,7 @@ void FixBondCreateMol::post_integrate()
       }
     }
 
-    // if newton_bond is set, only store with I or J
-    // if not newton_bond, store bond with both I and J
-    // atom J will also do this consistently, whatever proc it is on
-
-    if (!newton_bond || tag[i] < tag[j]) {
-      if (num_bond[i] == atom->bond_per_atom)
-        error->one(FLERR,"New bond exceeded bonds per atom in fix bond/create");
-      bond_type[i][num_bond[i]] = btype;
-      bond_atom[i][num_bond[i]] = tag[j];
-      num_bond[i]++;
-    }
-
-    // add a 1-2 neighbor to special bond list for atom I
-    // atom J will also do this, whatever proc it is on
-    // need to first remove tag[j] from later in list if it appears
-    // prevents list from overflowing, will be rebuilt in rebuild_special_one()
-
-    slist = special[i];
-    n1 = nspecial[i][0];
-    n2 = nspecial[i][1];
-    n3 = nspecial[i][2];
-    for (m = n1; m < n3; m++)
-      if (slist[m] == tag[j]) break;
-    if (m < n3) {
-      for (n = m; n < n3-1; n++) slist[n] = slist[n+1];
-      n3--;
-      if (m < n2) n2--;
-    }
-    if (n3 == atom->maxspecial)
-      error->one(FLERR,
-                 "New bond exceeded special list size in fix bond/create");
-    for (m = n3; m > n1; m--) slist[m] = slist[m-1];
-    slist[n1] = tag[j];
-    nspecial[i][0] = n1+1;
-    nspecial[i][1] = n2+1;
-    nspecial[i][2] = n3+1;
-
-    // increment bondcount, convert atom to new type if limit reached
-    // atom J will also do this, whatever proc it is on
-
-    bondcount[i]++;
-    if (type[i] == iatomtype) {
-      if (bondcount[i] == imaxbond) type[i] = inewtype;
-    } else {
-      if (bondcount[i] == jmaxbond) type[i] = jnewtype;
-    }
-
-    // store final created bond partners and count the created bond once
-
-    finalpartner[i] = tag[j];
-    finalpartner[j] = tag[i];
     if (tag[i] < tag[j]){
-      ncreate++;
 
       // Save the atoms and molecules involved in bond creation
       std::vector<int> created_info = {tag[i], tag[j], mol_ids_store->get_mol_id(tag[i]), mol_ids_store->get_mol_id(tag[j])};
@@ -691,25 +639,33 @@ void FixBondCreateMol::post_integrate()
         double max_distance = compute_mic_e2e(mol_xyz[mol_i-1]);
         
         if (debugflag && me==0) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
-          if (max_distance > domain->xprd - epsilon) {
-            if (debugflag && me==0) std::cout << "Rejected cyclisation" << std::endl;
-            // Delete the bond just created between atom i and atom j
-
-            remove_bond(atom_i, atom_j, iatomtype);
-            remove_bond(atom_j, atom_i, jatomtype);
-          }
-
+        if (max_distance > domain->xprd - epsilon) {
+          if (debugflag && me==0) std::cout << "Rejected cyclisation" << std::endl;
+          // Delete the bond just created between atom i and atom j
+        }
+        else {
+          create_bond(atom_i, atom_j);
+          create_bond(atom_j, atom_i);
+        }
       }
       
       // Change the molecule type of the molecule containing atom j
-      if (mol_j > mol_i) {
+      else if (mol_j > mol_i) {
+        
         mol_ids_store->fix_mol_list(atom_i, atom_j, mol_i, mol_j);
         molecule_changes.push_back(std::make_pair(mol_j, mol_i));
+        
+        create_bond(atom_i, atom_j);
+        create_bond(atom_j, atom_i);
+
       } else if (mol_i > mol_j) {
+
         mol_ids_store->fix_mol_list(atom_j, atom_i, mol_j, mol_i);
         molecule_changes.push_back(std::make_pair(mol_i, mol_j));
-      }
 
+        create_bond(atom_i, atom_j);
+        create_bond(atom_j, atom_i);
+      }
     }
 
     mol_ids_store->update_atoms();
@@ -1056,6 +1012,80 @@ void FixBondCreateMol::create_angles(int m)
   }
 
   atom->num_angle[m] = num_angle;
+}
+
+void FixBondCreateMol::create_bond(int atom1, int atom2){
+
+  int atom_map1 = atom->map(atom1);
+  int atom_map2 = atom->map(atom2);
+
+  tagint *slist;
+  tagint **bond_atom = atom->bond_atom;
+  int *num_bond = atom->num_bond;
+  int **bond_type = atom->bond_type;
+  int i,j,k,m,n,ii,jj,inum,jnum,itype,jtype,n1,n2,n3,possible;
+  int *type = atom->type;
+
+  int **nspecial = atom->nspecial;
+  tagint **special = atom->special;
+
+  // if newton_bond is set, only store with I or J
+  // if not newton_bond, store bond with both I and J
+  // atom J will also do this consistently, whatever proc it is on
+
+  if (!force->newton_bond || atom1 < atom2) {
+    if ((atom_map1 >= 0) && (atom_map1 < atom->nlocal)) {
+      if (num_bond[atom_map1] == atom->bond_per_atom)
+        error->one(FLERR,"New bond exceeded bonds per atom in fix bond/create");
+      bond_type[atom_map1][num_bond[atom_map1]] = btype;
+      bond_atom[atom_map1][num_bond[atom_map1]] = atom2;
+      num_bond[atom_map1]++;
+    }
+  }
+
+  if ((atom_map1 >= 0) && (atom_map1 < atom->nlocal)){
+    // add a 1-2 neighbor to special bond list for atom I
+    // atom J will also do this, whatever proc it is on
+    // need to first remove tag[j] from later in list if it appears
+    // prevents list from overflowing, will be rebuilt in rebuild_special_one()
+
+    slist = special[atom_map1];
+    n1 = nspecial[atom_map1][0];
+    n2 = nspecial[atom_map1][1];
+    n3 = nspecial[atom_map1][2];
+    for (m = n1; m < n3; m++)
+      if (slist[m] == atom2) break;
+    if (m < n3) {
+      for (n = m; n < n3-1; n++) slist[n] = slist[n+1];
+      n3--;
+      if (m < n2) n2--;
+    }
+    if (n3 == atom->maxspecial)
+      error->one(FLERR,
+                "New bond exceeded special list size in fix bond/create");
+    for (m = n3; m > n1; m--) slist[m] = slist[m-1];
+    slist[n1] = atom2;
+    nspecial[atom_map1][0] = n1+1;
+    nspecial[atom_map1][1] = n2+1;
+    nspecial[atom_map1][2] = n3+1;
+
+    // increment bondcount, convert atom to new type if limit reached
+    // atom J will also do this, whatever proc it is on
+
+    bondcount[atom_map1]++;
+    if (type[atom_map1] == iatomtype) {
+      if (bondcount[atom_map1] == imaxbond) type[atom_map1] = inewtype;
+    } else {
+      if (bondcount[atom_map1] == jmaxbond) type[atom_map1] = jnewtype;
+    }
+    // remove created bond partners and count the created bond once
+
+    finalpartner[atom_map1] = atom2;
+    finalpartner[atom_map2] = atom1;
+
+    if (atom1 < atom2) ncreate++;
+  }
+
 }
 
 void FixBondCreateMol::remove_bond(int atom1, int atom2, int atom_type){

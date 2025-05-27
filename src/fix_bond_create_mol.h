@@ -93,6 +93,7 @@ class FixBondCreateMol : public Fix {
   void update_topology();
   void rebuild_special_one(int);
   void create_angles(int);
+  void create_bond(int, int);
   void remove_bond(int, int, int);
   void create_dihedrals(int);
   void create_impropers(int);
