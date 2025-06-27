@@ -12,8 +12,7 @@
    See the README file in the top-level LAMMPS directory.
 ------------------------------------------------------------------------- */
 /* ----------------------------------------------------------------------
-   Contributing authors:
-   Joao Gregorio, Oliver Henrich (University of Strathclyde, Glasgow, UK)
+   Contributing authors: Filippo Conforto (s2469797@ed.ac.uk)
 ------------------------------------------------------------------------- */
 
 #include "fix_bond_create_angle_mol.h"

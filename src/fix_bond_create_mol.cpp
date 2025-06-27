@@ -12,6 +12,10 @@
    See the README file in the top-level LAMMPS directory.
 ------------------------------------------------------------------------- */
 
+/* ----------------------------------------------------------------------
+   Contributing authors: Filippo Conforto (s2469797@ed.ac.uk)
+------------------------------------------------------------------------- */
+
 #include "fix_bond_create_mol.h"
 #include "set.h"
 #include "fix_topocalc.h"

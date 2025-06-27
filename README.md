@@ -1,7 +1,7 @@
-# README
+# Fix bond/create/mol and bond/create/angle/mol
 
 ## Overview
-This project provides a modified version of both fix bond/create/angle and bond/create/angle with additional topology reconstruction and end-to-end measurements in order to avoid finite size effect happening for dense solutions of polymers.
+This project provides a modified version of both fix [bond/create](https://docs.lammps.org/fix_bond_create.html) and [bond/create/angle](https://docs.lammps.org/fix_bond_create.html#fix-bond-create-angle-command) with additional topology reconstruction and end-to-end measurements in order to avoid finite size effect happening for dense solutions of polymers.
 
 ## Difference compared to original bond/create and bond/create/angle
 Differently from the regular bond/create fix, the ligation events are first collected in each processor and then filtered accordingly to the topology. Specifically, any ligation event that leads to the formation of a single molecule from two different ones (e.g. 1,2 -> 1,linear) is always accepted. This information is thus communicated to the instance of fix topocalc, that store this change in its internal lists. If one or more ligation events lead to the cyclisation of a molecule (e.g 1,linear->1,ring or 1,2->1,ring), the fix checks that the reconstructed molecule does not form through the periodic boundaries effectively becoming a long linear polymer. To do so we use the Minimum Image Convention and check whetether the two bonding atoms are closer than ``epsilon`` - if this is true then cyclisation is allowed, otherwise the event is skipped and the topology is kept as it is.
@@ -26,3 +26,16 @@ The current version requires two additional arguments
   3. ``dump_file`` file to dump the atom topologies over
   4. ``nevery`` every how many timesteps to dump the topologies in
 
+## Installation
+
+Installation is completed by copying the codes in ``src`` into the ``src/MC`` directory of the lammps version to compile, and compiling it including the ``MC`` package.
+
+## Test
+
+The directories ``tests_one_family`` and ``tests_two_families`` provide tests to visualise how the fix works.
+
+# Contributions
+
+This fix was developed by:
+-  Filippo Conforto (University of Edinburgh, s2469797@ed.ac.uk) - Main Source Code
+-  Yair Augusto Gutierrez Fosado (University of Edinburgh, yair.fosado@ed.ac.uk) - Test and Debugging

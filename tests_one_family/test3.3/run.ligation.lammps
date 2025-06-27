@@ -1,0 +1,226 @@
+#################################
+####    PARAMETERS       ########
+#################################
+#temperature of the system
+variable Temp equal 1.0
+
+#damping parameter, it determines how rapidly the temperature is relaxed
+variable tdamp equal 1.0
+
+#persistence length (K of angle coeff)
+variable lp equal 5.0
+
+#Length of the initial run with soft repulsion and harmonic bonds
+variable run1 equal 10000
+
+#Length of the run with LJ steric repulsion and FENE bonds
+variable run2 equal 10000
+
+#Length Ligation
+variable run3 equal 10000
+
+#Restart every these timesteps
+variable trestart equal 10000
+
+#Dump data every these timesteps
+variable dumpfreq equal 1000
+
+#Dump trajectory every these timesteps
+variable dumptraj equal 1000
+
+#variables for bond create
+variable Rmin  equal 1.1
+variable bfreq equal 100
+variable bprob equal 1.0
+variable btype equal 2
+variable atype equal 1
+
+
+################################
+####	DEFINTIONS 	    ########
+################################
+variable M equal 4
+variable N equal 32
+variable p equal 1
+variable p1 equal $p+2 #end-beads change to this type after ligation
+
+variable simname index poly.m${M}.n${N}.p${p}.linear3.3
+
+variable folder index data
+shell    mkdir ${folder}
+
+variable folder2 index bonds
+shell    mkdir ${folder2}
+
+restart ${trestart} ${folder}/Restart.${simname}
+
+############################
+####   SIM PARAMETERS    ###
+############################
+#file with the random seed variables
+include parameters.dat
+
+units lj
+atom_style angle
+boundary   p p p
+neighbor 1.5 bin
+neigh_modify every 1 delay 1 check yes
+
+#IMPORTANT: The keywords are needed when new bonds-angles are going to be created by fix bond/create
+read_data ${simname} extra/bond/per/atom 3 extra/angle/per/atom 6  extra/special/per/atom 10
+
+group noends1 id 2:31
+group noends2 id 34:63
+group noends3 id 66:95
+group noends4 id 98:127
+group noends union noends1 noends2 noends3 noends4
+
+
+####################################
+####    PAIR INTERACTIONS    #######
+####    DISPLACE OVERLAPS    #######
+####################################
+pair_style   soft 1.12246
+pair_modify  shift yes
+pair_coeff   * * 100 1.12246
+variable prefactor equal ramp(0,100)
+fix pushapart all adapt 1 pair soft a * * v_prefactor
+
+
+####################################
+####    BONDS                #######
+####################################
+bond_style harmonic
+bond_coeff * 100.0 1.1
+
+####################################
+####    ANGLES                ######
+####################################
+#To avoid crashes from random initial configuration you require K at least to be 5.
+#In the subsequent runs we can decrease this value.
+angle_style cosine
+angle_coeff * 10.0
+
+
+######################
+#### CUSTOM INFO #####
+######################
+thermo 100
+thermo_style   custom   step  temp  epair vol cpu
+timestep 0.01
+
+
+######################################
+# INTEGRATION OF Equations of motion #
+######################################
+fix 1 noends nve
+fix 2 noends langevin ${Temp} ${Temp} ${tdamp} ${seed}
+
+comm_modify cutoff 3.5
+
+####################################
+####    DUMP POSITIONS OF ATOMS ####
+####################################
+##DAT (best for postprocessing)
+dump 1 all custom ${dumpfreq} ${folder}/${simname}.* id type x y z ix iy iz
+dump_modify 1 sort id
+
+##CUSTOM (best for visualisation of several molecules)
+dump 2 all custom ${dumptraj} ${folder}/trj_${simname}.lammpstrj id mol type x y z ix iy iz
+dump_modify 2 sort id
+dump_modify 2 format line "%d %d %d %.6le %.6le %.6le %d %d %d"
+
+################################
+### STOP LIGATION CONDITIONS ###
+################################
+compute bonds all property/local btype batom1 batom2
+dump 3 all local ${dumpfreq} ${folder2}/bonds.* c_bonds[*]
+compute angles all property/local atype aatom1 aatom2 aatom3
+dump 4 all local ${dumpfreq} ${folder2}/angles.* c_angles[*]
+compute ntype all count/type atom
+
+variable Nnewtype equal c_ntype[v_p1]
+variable M2 equal 2*${M}
+fix stop all halt ${trestart} v_Nnewtype == ${M2} message yes
+
+fix imprimir all print 1000 "$(step) $(c_ntype[v_p1])" screen no append Nnewtype_vs_t.txt
+
+
+run ${run1}
+
+
+
+
+
+
+
+
+unfix 1
+unfix 2
+unfix pushapart  ##STOP DISPLACING WITH SOFT
+
+######################################
+####	PAIRS -- REPULSIVE 	#######
+######################################
+pair_style   lj/cut 1.12246
+pair_modify  shift yes
+pair_coeff   * * 1.0 1.0 1.12246
+
+####################################
+####    BONDS                #######
+####################################
+bond_style fene
+#It turns off the LJ part of the FENE-bond potential between 1-2 atoms. However, the pairwise LJ interaction is still on
+special_bonds fene#<=== I M P O R T A N T (new command)
+bond_coeff   * 30.0   1.5  1.0  1.0
+
+####################################
+####	ANGLE	             #######
+####################################
+angle_style   cosine
+angle_coeff  * ${lp}
+
+####################################
+####	FIXES	             #######
+####################################
+timestep 0.01
+fix 1 noends nve
+fix 2 noends langevin ${Temp} ${Temp} ${tdamp} ${seed}
+
+comm_modify cutoff 3.5
+
+######################
+#### CUSTOM INFO #####
+######################
+thermo 1000000
+thermo_style   custom step  temp  epair ebond eangle vol cpu
+run ${run2}
+
+
+
+
+unfix 1
+unfix 2
+
+####################################
+####	FIXES	             #######
+####################################
+timestep 0.01
+fix 1 noends nve
+fix 2 noends langevin ${Temp} ${Temp} ${tdamp} ${seed}
+
+#The number of fix-commands here should be equal to the number of families
+fix topostore all topocalc ../topo.txt 1 ../molecule_info0.txt 100
+fix ligation1 all bond/create/mol ${bfreq} 2 2 ${Rmin} ${btype} 2 topostore iparam 1 ${p1} jparam 1 ${p1} prob ${bprob} ${seedprob} atype ${atype}
+
+comm_modify cutoff 3.5
+comm_style tiled
+fix bal all balance 100 1.1 rcb
+
+######################
+#### CUSTOM INFO #####
+######################
+thermo 100
+thermo_style   custom step  temp  epair ebond eangle vol cpu
+
+run ${run3}
