@@ -100,6 +100,7 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
       error->all(FLERR, "Invalid mol_id_file in fix bond/create command");
     }
 
+    // Store the initial topology information from the file
     std::string line;
     while (std::getline(infile, line)) {
       std::istringstream iss(line);
@@ -174,6 +175,7 @@ void FixTOPOCALC::post_integrate() {
 
   if (update->ntimestep % nevery) return;
 
+  // Dump the list of molecules and respective atoms ids to a file
   if (dump_topo) {
     std::ofstream dumpFile(dumpFilestr);
     if (!dumpFile.is_open()) {
@@ -253,6 +255,7 @@ void FixTOPOCALC::compute_mol_xyz(){
 
   if (last_update_xyz == update->ntimestep) return;
   
+  // Calculate the molecule positions based on the atom positions
   for (int i = 0; i < mol_xyz.size(); i++) {
     std::vector<int> ncounts_temp(mol_xyz[i].size(), 0);
     for (int j = 0; j < mol_xyz[i].size(); j++) {
@@ -313,18 +316,6 @@ int FixTOPOCALC::get_mol_id(int atom_id)
 std::vector<std::vector<std::array<double,3>>> FixTOPOCALC::get_mol_xys()
 {
 return mol_xyz;
-}
-
-
-void FixTOPOCALC::update_atoms()
-{
-  // Loop over the molecule ids and assign the molecule index to every atom contained in each list
-  for (int i = 0; i < mol_ids.size(); i++) {
-    for (int j = 0; j < mol_ids[i].size(); j++) {
-      int atom_id = mol_ids[i][j];
-      int atom_index = atom->map(atom_id);
-    }
-  }
 }
 
 /* ----------------------------------------------------------------------

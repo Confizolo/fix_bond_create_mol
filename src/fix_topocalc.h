@@ -43,7 +43,6 @@ namespace LAMMPS_NS
       int get_atom_id(int,int);
       int get_mol_id(int);
       std::vector<std::vector<std::array<double, 3>>> get_mol_xys();
-      void update_atoms();
       double memory_usage() override;
       void write_restart(FILE *fp) override;
       void restart(char *) override;

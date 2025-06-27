@@ -94,7 +94,6 @@ class FixBondCreateMol : public Fix {
   void rebuild_special_one(int);
   void create_angles(int);
   void create_bond(int, int);
-  void remove_bond(int, int, int);
   void create_dihedrals(int);
   void create_impropers(int);
   double compute_mic_e2e(std::vector<std::array<double, 3>>);
