@@ -135,6 +135,7 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
     }
 
     dump_topo = utils::inumeric(FLERR, arg[4], false, lmp);
+    nevery = 1;
 
     if (dump_topo){
       dumpFilestr = arg[5];
@@ -173,24 +174,22 @@ void FixTOPOCALC::init() {
 /*--------------------------------------------*/
 void FixTOPOCALC::post_integrate() {
 
-  if (update->ntimestep % nevery) return;
+  if (!dump_topo || (update->ntimestep % nevery)) return;
 
   // Dump the list of molecules and respective atoms ids to a file
-  if (dump_topo) {
-    std::ofstream dumpFile(dumpFilestr);
-    if (!dumpFile.is_open()) {
-      error->all(FLERR, "Could not open dump file in fix TOPOCALC");
-    }
-
-    for (const auto& mol : mol_ids) {
-      for (const auto& id : mol) {
-        dumpFile << id << " ";
-      }
-      dumpFile << "\n";
-    }
-
-    dumpFile.close();
+  std::ofstream dumpFile(dumpFilestr);
+  if (!dumpFile.is_open()) {
+    error->all(FLERR, "Could not open dump file in fix TOPOCALC");
   }
+
+  for (const auto& mol : mol_ids) {
+    for (const auto& id : mol) {
+      dumpFile << id << " ";
+    }
+    dumpFile << "\n";
+  }
+
+  dumpFile.close();
 
   return;
 }
@@ -255,9 +254,11 @@ void FixTOPOCALC::compute_mol_xyz(){
 
   if (last_update_xyz == update->ntimestep) return;
   
+  std::vector<int> ncounts_temp;
+
   // Calculate the molecule positions based on the atom positions
   for (int i = 0; i < mol_xyz.size(); i++) {
-    std::vector<int> ncounts_temp(mol_xyz[i].size(), 0);
+    ncounts_temp.assign(mol_xyz[i].size(), 0);
     for (int j = 0; j < mol_xyz[i].size(); j++) {
       int mapped_catom = atom->map(mol_ids[i][j]);
       if ((mapped_catom >=0) && (mapped_catom < atom->nlocal)){
@@ -277,14 +278,16 @@ void FixTOPOCALC::compute_mol_xyz(){
     for (int j = 0; j < mol_xyz[i].size(); j++) {
       double local_pos[3] = {mol_xyz[i][j][0], mol_xyz[i][j][1], mol_xyz[i][j][2]};
       double global_pos[3];
+      int global_count = 0;
 
       MPI_Allreduce(local_pos, global_pos, 3, MPI_DOUBLE, MPI_SUM, world);
-      MPI_Allreduce(&ncounts_temp[j], &ncounts_temp[j], 1, MPI_INT, MPI_SUM, world);
-      MPI_Barrier(world);
+      MPI_Allreduce(&ncounts_temp[j], &global_count, 1, MPI_INT, MPI_SUM, world);
 
-      mol_xyz[i][j][0] = global_pos[0]/ncounts_temp[j];
-      mol_xyz[i][j][1] = global_pos[1]/ncounts_temp[j];
-      mol_xyz[i][j][2] = global_pos[2]/ncounts_temp[j];
+      if (global_count > 0) {
+        mol_xyz[i][j][0] = global_pos[0]/global_count;
+        mol_xyz[i][j][1] = global_pos[1]/global_count;
+        mol_xyz[i][j][2] = global_pos[2]/global_count;
+      }
     }
   }
 
@@ -313,9 +316,9 @@ int FixTOPOCALC::get_mol_id(int atom_id)
   return atom_to_mol[atom_id-1];
 }
 
-std::vector<std::vector<std::array<double,3>>> FixTOPOCALC::get_mol_xys()
+const std::vector<std::vector<std::array<double,3>>> &FixTOPOCALC::get_mol_xys() const
 {
-return mol_xyz;
+  return mol_xyz;
 }
 
 /* ----------------------------------------------------------------------
@@ -377,6 +380,7 @@ void FixTOPOCALC::restart(char * buf)
     mol_xyz.push_back(mol_xyz_temp);
   }
 
+  atom_to_mol.assign(atom->natoms + 1, -1);
   for (int i = 0; i < mol_ids.size(); i++) {
     for (int j = 0; j < mol_ids[i].size(); j++) {
       atom_to_mol[mol_ids[i][j]-1] = i + 1;

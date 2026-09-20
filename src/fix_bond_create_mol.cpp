@@ -57,7 +57,7 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   bondcount(nullptr), partner(nullptr), finalpartner(nullptr), distsq(nullptr),
   probability(nullptr), created(nullptr), copy(nullptr), random(nullptr), list(nullptr)
 {
-  if (narg < 8) error->all(FLERR,"Illegal fix bond/create command");
+  if (narg < 10) error->all(FLERR,"Illegal fix bond/create command");
 
   MPI_Comm_rank(world,&me);
 
@@ -638,9 +638,9 @@ void FixBondCreateMol::post_integrate()
       if (mol_i == mol_j) {
 
         mol_ids_store->compute_mol_xyz();
-        mol_xyz = mol_ids_store->get_mol_xys();
+        const auto &mol_xyz_ref = mol_ids_store->get_mol_xys();
         
-        double max_distance = compute_mic_e2e(mol_xyz[mol_i-1]);
+        double max_distance = compute_mic_e2e(mol_xyz_ref[mol_i-1]);
         
         if (debugflag && me==0) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
         if (max_distance > epsilon) {
@@ -905,7 +905,7 @@ void FixBondCreateMol::rebuild_special_one(int m)
   nspecial[m][0] = cn1;
   nspecial[m][1] = cn2;
   nspecial[m][2] = cn3;
-  memcpy(special[m],copy,cn3*sizeof(int));
+  memcpy(special[m],copy,cn3*sizeof(tagint));
 }
 
 /* ----------------------------------------------------------------------
@@ -1091,7 +1091,9 @@ void FixBondCreateMol::create_bond(int atom1, int atom2){
 
     // add created bond partners and count the created bond once
     finalpartner[atom_map1] = atom2;
-    finalpartner[atom_map2] = atom1;
+    if (atom_map2 >= 0 && atom_map2 < atom->nmax) {
+      finalpartner[atom_map2] = atom1;
+    }
 
     if (atom1 < atom2) ncreate++;
   }
@@ -1399,15 +1401,20 @@ void FixBondCreateMol::create_impropers(int m)
   }
 }
 
-double FixBondCreateMol::compute_mic_e2e(std::vector<std::array<double, 3>> temp_mol_xyz)
+double FixBondCreateMol::compute_mic_e2e(const std::vector<std::array<double, 3>> &temp_mol_xyz)
 {
+  if (temp_mol_xyz.size() < 2) return 0.0;
 
-  for(int i=0; i<temp_mol_xyz.size()-1; i++){
+  double tot_dx = 0.0;
+  double tot_dy = 0.0;
+  double tot_dz = 0.0;
+
+  for(size_t i = 0; i < temp_mol_xyz.size() - 1; i++){
     double dx = temp_mol_xyz[i+1][0] - temp_mol_xyz[i][0];
     double dy = temp_mol_xyz[i+1][1] - temp_mol_xyz[i][1];
     double dz = temp_mol_xyz[i+1][2] - temp_mol_xyz[i][2];
     
-    double dist=sqrt(dx * dx + dy * dy + dz * dz);
+    double dist = sqrt(dx * dx + dy * dy + dz * dz);
     
     if(dist > 2){
         double fx = round(dx / domain->xprd);
@@ -1422,27 +1429,17 @@ double FixBondCreateMol::compute_mic_e2e(std::vector<std::array<double, 3>> temp
         if (dx < -0.5 * domain->xprd){ dx += abs(fx) * domain->xprd;}
         if (dy < -0.5 * domain->xprd){ dy += abs(fy) * domain->xprd;}
         if (dz < -0.5 * domain->xprd){ dz += abs(fz) * domain->xprd;}
-        
-        if (dx >= -0.5 * domain->xprd && dx <= 0.5 * domain->xprd){ dx += 0.0;}
-        if (dy >= -0.5 * domain->xprd && dy <= 0.5 * domain->xprd){ dy += 0.0;}
-        if (dz >= -0.5 * domain->xprd && dz <= 0.5 * domain->xprd){ dz += 0.0;}   	       	   
-
-        temp_mol_xyz[i+1][0] = temp_mol_xyz[i][0] + dx;
-        temp_mol_xyz[i+1][1] = temp_mol_xyz[i][1] + dy;
-        temp_mol_xyz[i+1][2] = temp_mol_xyz[i][2] + dz;   	    
     }
-  }
 
+    tot_dx += dx;
+    tot_dy += dy;
+    tot_dz += dz;
+  }
 
   //////////////////////////////////////////////////////
   //Compute 3D distance between the two ends of the path
   //////////////////////////////////////////////////////
-  double dx1 = temp_mol_xyz[0][0] - temp_mol_xyz[temp_mol_xyz.size()-1][0];
-  double dy1 = temp_mol_xyz[0][1] - temp_mol_xyz[temp_mol_xyz.size()-1][1];
-  double dz1 = temp_mol_xyz[0][2] - temp_mol_xyz[temp_mol_xyz.size()-1][2];
-
-  //end to end distance:
-  double e2e = sqrt(dx1*dx1 + dy1*dy1 + dz1*dz1);
+  double e2e = sqrt(tot_dx*tot_dx + tot_dy*tot_dy + tot_dz*tot_dz);
 
   return e2e;
 }
