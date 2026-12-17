@@ -86,6 +86,8 @@ class FixBondCreateMol : public Fix {
   int nangles, ndihedrals, nimpropers;
 
   std::string store_fix_id;
+  std::vector<std::vector<int>> mol_ids;
+  std::vector<std::vector<std::array<double, 3>>> mol_xyz;
  
   void check_ghosts();
   void update_topology();
@@ -94,7 +96,7 @@ class FixBondCreateMol : public Fix {
   void create_bond(int, int);
   void create_dihedrals(int);
   void create_impropers(int);
-  double compute_mic_e2e(const std::vector<std::array<double, 3>> &);
+  double compute_mic_e2e(std::vector<std::array<double, 3>>);
   int dedup(int, int, tagint *);
 
   virtual int constrain(int, int, double, double) { return 1; }
