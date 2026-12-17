@@ -86,8 +86,6 @@ class FixBondCreateMol : public Fix {
   int nangles, ndihedrals, nimpropers;
 
   std::string store_fix_id;
-  std::vector<std::vector<int>> mol_ids;
-  std::vector<std::vector<std::array<double, 3>>> mol_xyz;
  
   void check_ghosts();
   void update_topology();

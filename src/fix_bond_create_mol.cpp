@@ -57,7 +57,7 @@ FixBondCreateMol::FixBondCreateMol(LAMMPS *lmp, int narg, char **arg) :
   bondcount(nullptr), partner(nullptr), finalpartner(nullptr), distsq(nullptr),
   probability(nullptr), created(nullptr), copy(nullptr), random(nullptr), list(nullptr)
 {
-  if (narg < 8) error->all(FLERR,"Illegal fix bond/create command");
+  if (narg < 10) error->all(FLERR,"Illegal fix bond/create command");
 
   MPI_Comm_rank(world,&me);
 
@@ -638,7 +638,7 @@ void FixBondCreateMol::post_integrate()
       if (mol_i == mol_j) {
 
         mol_ids_store->compute_mol_xyz();
-        mol_xyz = mol_ids_store->get_mol_xys();
+        const auto &mol_xyz = mol_ids_store->get_mol_xys();
         
         double max_distance = compute_mic_e2e(mol_xyz[mol_i-1]);
         
@@ -905,7 +905,7 @@ void FixBondCreateMol::rebuild_special_one(int m)
   nspecial[m][0] = cn1;
   nspecial[m][1] = cn2;
   nspecial[m][2] = cn3;
-  memcpy(special[m],copy,cn3*sizeof(int));
+  memcpy(special[m],copy,cn3*sizeof(tagint));
 }
 
 /* ----------------------------------------------------------------------

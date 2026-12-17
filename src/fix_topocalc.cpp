@@ -135,6 +135,7 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
     }
 
     dump_topo = utils::inumeric(FLERR, arg[4], false, lmp);
+    nevery = 1;
 
     if (dump_topo){
       dumpFilestr = arg[5];
@@ -277,14 +278,14 @@ void FixTOPOCALC::compute_mol_xyz(){
     for (int j = 0; j < mol_xyz[i].size(); j++) {
       double local_pos[3] = {mol_xyz[i][j][0], mol_xyz[i][j][1], mol_xyz[i][j][2]};
       double global_pos[3];
+      int global_count;
 
       MPI_Allreduce(local_pos, global_pos, 3, MPI_DOUBLE, MPI_SUM, world);
-      MPI_Allreduce(&ncounts_temp[j], &ncounts_temp[j], 1, MPI_INT, MPI_SUM, world);
-      MPI_Barrier(world);
+      MPI_Allreduce(&ncounts_temp[j], &global_count, 1, MPI_INT, MPI_SUM, world);
 
-      mol_xyz[i][j][0] = global_pos[0]/ncounts_temp[j];
-      mol_xyz[i][j][1] = global_pos[1]/ncounts_temp[j];
-      mol_xyz[i][j][2] = global_pos[2]/ncounts_temp[j];
+      mol_xyz[i][j][0] = global_pos[0]/global_count;
+      mol_xyz[i][j][1] = global_pos[1]/global_count;
+      mol_xyz[i][j][2] = global_pos[2]/global_count;
     }
   }
 
@@ -313,7 +314,7 @@ int FixTOPOCALC::get_mol_id(int atom_id)
   return atom_to_mol[atom_id-1];
 }
 
-std::vector<std::vector<std::array<double,3>>> FixTOPOCALC::get_mol_xys()
+const std::vector<std::vector<std::array<double,3>>> &FixTOPOCALC::get_mol_xys() const
 {
 return mol_xyz;
 }
