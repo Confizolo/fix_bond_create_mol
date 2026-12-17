@@ -6,10 +6,6 @@ This project provides a modified version of both fix [bond/create](https://docs.
 ## Difference compared to original bond/create and bond/create/angle
 Differently from the regular bond/create fix, the ligation events are first collected in each processor and then filtered accordingly to the topology. Specifically, any ligation event that leads to the formation of a single molecule from two different ones (e.g. 1,2 -> 1,linear) is always accepted. This information is thus communicated to the instance of fix topocalc, that store this change in its internal lists. If one or more ligation events lead to the cyclisation of a molecule (e.g 1,linear->1,ring or 1,2->1,ring), the fix checks that the reconstructed molecule does not form through the periodic boundaries effectively becoming a long linear polymer. To do so we use the Minimum Image Convention and check whetether the two bonding atoms are closer than ``epsilon`` - if this is true then cyclisation is allowed, otherwise the event is skipped and the topology is kept as it is.
 
-The figure below summarizes the ligation/cyclisation logic: cyclisation is accepted only when the end-to-end distance (computed with the Minimum Image Convention) is below the tolerance $\epsilon = 1.5$.
-
-![Ligation algorithm](figures/ligation_alg.png)
-
 Activation of the debug flag in the fix allows to:
 - Print ligation events as they happen
 - Verify that cyclisation events are not affected by finite size effects
