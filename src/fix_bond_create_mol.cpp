@@ -432,8 +432,6 @@ void FixBondCreateMol::post_integrate()
   int *mask = atom->mask;
   int *type = atom->type;
 
-  // Print xyz positions for every molecule in mol_xyz to a file called mol.xyz
-
   std::vector<std::vector<int>> ligation_events;
 
   if (constrainflag) {
@@ -494,8 +492,6 @@ void FixBondCreateMol::post_integrate()
         if (!constrainpass) continue;
       }
 
-      if (!possible) continue;
-
       if (rsq < distsq[i]) {
         partner[i] = tag[j];
         distsq[i] = rsq;
@@ -552,7 +548,7 @@ void FixBondCreateMol::post_integrate()
 
     if (tag[i] < tag[j]){
 
-      // Save the atoms and molecules involved in bond creation
+      // atom IDs and molecule indices of the pair; the bond is created below, after the topology check
       std::vector<int> created_info = {tag[i], tag[j], mol_ids_store->get_mol_id(tag[i]), mol_ids_store->get_mol_id(tag[j])};
       ligation_events.push_back(created_info);
 
@@ -560,14 +556,13 @@ void FixBondCreateMol::post_integrate()
     }
   }
 
-  // Gather the number of ligation events from all processors
+  // every proc gets the full list of ligation events, so all procs update the molecule lists identically
   int local_ligation_events = ligation_events.size();
   int total_ligation_events;
   MPI_Allreduce(&local_ligation_events, &total_ligation_events, 1, MPI_INT, MPI_SUM, world);
   
   if (total_ligation_events > 0){
 
-    // Collect all the ligation events across all processors
     int world_size;
     MPI_Comm_size(world, &world_size);
 
@@ -600,7 +595,6 @@ void FixBondCreateMol::post_integrate()
       all_ligation_events[i][3] = all_ligation_events_flat[i * 4 + 3];
     }
 
-    // Print all ligation events
     if (me == 0 && debugflag) {
       std::cout << "Ligation events at timestep " << update->ntimestep << " for atom types " << iatomtype << " and " << iatomtype << " are " << total_ligation_events << std::endl;
       for (const auto& event : all_ligation_events) {
@@ -618,7 +612,7 @@ void FixBondCreateMol::post_integrate()
       int mol_i = all_ligation_events[i][2];
       int mol_j = all_ligation_events[i][3];
 
-      // Update mol_i and mol_j based on molecule_changes
+      // molecule indices shift after each earlier merge in this step
       for (const auto& change : molecule_changes) {
         if (mol_i == change.first) {
           mol_i = change.second;
@@ -634,7 +628,8 @@ void FixBondCreateMol::post_integrate()
         }
       }
 
-      // Allow cyclisation if the end-to-end distance is smaller than epsilon, once reconstructed using the minimum image convention
+      // same molecule: cyclization, allowed only if the end-to-end distance of the polymer
+      // reconstructed with the minimum image convention is at most epsilon (no ring through the PBC)
       if (mol_i == mol_j) {
 
         mol_ids_store->compute_mol_xyz();
@@ -642,19 +637,17 @@ void FixBondCreateMol::post_integrate()
         
         double max_distance = compute_mic_e2e(mol_xyz_ref[mol_i-1]);
         
-        if (debugflag && me==0) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << domain->xprd - epsilon << std::endl;
+        if (debugflag && me==0) std::cout<< "End to end distance between the ends of the molecule " << max_distance << " and threshold " << epsilon << std::endl;
         if (max_distance > epsilon) {
-          // If the end-to-end distance is larger than epsilon, reject the cyclisation
           if (debugflag && me==0) std::cout << "Rejected cyclisation" << std::endl;
         }
         else {
-          // If the end-to-end distance is smaller than epsilon, create a bond
           create_bond(atom_i, atom_j);
           create_bond(atom_j, atom_i);
         }
       }
       
-      // Ligate two different molecules according to the molecule IDs
+      // different molecules: ligation, always accepted
       else if (mol_j > mol_i) {
         
         mol_ids_store->fix_mol_list(atom_i, atom_j, mol_i, mol_j);
@@ -1421,7 +1414,6 @@ double FixBondCreateMol::compute_mic_e2e(const std::vector<std::array<double, 3>
         double fy = round(dy / domain->xprd);
         double fz = round(dz / domain->xprd);
     
-        /*Minimum Image criterion*/   	   
         if (dx > 0.5 * domain->xprd){ dx -= abs(fx) * domain->xprd;}
         if (dy > 0.5 * domain->xprd){ dy -= abs(fy) * domain->xprd;}
         if (dz > 0.5 * domain->xprd){ dz -= abs(fz) * domain->xprd;}
@@ -1436,9 +1428,6 @@ double FixBondCreateMol::compute_mic_e2e(const std::vector<std::array<double, 3>
     tot_dz += dz;
   }
 
-  //////////////////////////////////////////////////////
-  //Compute 3D distance between the two ends of the path
-  //////////////////////////////////////////////////////
   double e2e = sqrt(tot_dx*tot_dx + tot_dy*tot_dy + tot_dz*tot_dz);
 
   return e2e;

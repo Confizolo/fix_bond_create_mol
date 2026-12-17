@@ -18,10 +18,8 @@
 
 #include "fix_topocalc.h"
 
-// The atom class provides access to various atom properties, including the atom type, molecular ID, position, velocity, and force
 #include "atom.h"
 
-// Came by default in fix_swap_atom
 #include <cmath>
 #include <cctype>
 #include <cfloat>
@@ -51,7 +49,6 @@
 
 #include <fix_bond_history.h>
 
-// Davide include them (with more)
 #include "math.h"
 #include "stdlib.h"
 #include "string.h"
@@ -74,21 +71,14 @@
 using namespace LAMMPS_NS;
 using namespace FixConst;
 
-static
-const char cite_fix_TOPOCALC[] =
-  "fix dump smc command:\n\n";
-
 /* ---------------------------------------------------------------------- */
 
 FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
   Fix(lmp, narg, arg){
-    if (lmp -> citeme) lmp -> citeme -> add(cite_fix_TOPOCALC);
-    // Number of arguments for the fix. The first three arguments are parsed by Fix base class constructor.
-    // The rest are specific to this fix. 7 are mandatory
-    // 4. mol_id_file: file containing initial topology information on the molecules
-    // 5. dump_topo: bool to dump topology information
-    // 6. dumpFilestr: name of file to use for dumping
-    // 7. nevery: every how many times to dump
+    // fix ID group topocalc mol_id_file dump_topo [dump_file nevery]
+    // arg[3] mol_id_file: one molecule per line, atom IDs in order from one end to the other
+    // arg[4] dump_topo:   1 to dump the molecule lists
+    // arg[5] dump_file, arg[6] nevery: only read if dump_topo is 1
 
     if ((narg < 4)) error -> all(FLERR, "Illegal fix TOPOCALC command");
 
@@ -97,7 +87,7 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
     // Check if mol_id_file is an actual file
     std::ifstream infile(mol_id_file);
     if (!infile.good()) {
-      error->all(FLERR, "Invalid mol_id_file in fix bond/create command");
+      error->all(FLERR, "Invalid mol_id_file in fix topocalc command");
     }
 
     // Store the initial topology information from the file
@@ -145,7 +135,7 @@ FixTOPOCALC::FixTOPOCALC(LAMMPS * lmp, int narg, char ** arg):
 
     last_update_xyz = -1;
     
-    // Flag to activate dump in restart file of fix smc structure
+    // the molecule lists are written to and read from restart files
     restart_global = 1;
 
   }
@@ -169,14 +159,14 @@ void FixTOPOCALC::init() {
 
 }
 
-/* -------------------------------------------*/
-/*Main dump code to run after integration*/
-/*--------------------------------------------*/
+/* ----------------------------------------------------------------------
+   dump the molecule lists every nevery steps
+------------------------------------------------------------------------- */
+
 void FixTOPOCALC::post_integrate() {
 
   if (!dump_topo || (update->ntimestep % nevery)) return;
 
-  // Dump the list of molecules and respective atoms ids to a file
   std::ofstream dumpFile(dumpFilestr);
   if (!dumpFile.is_open()) {
     error->all(FLERR, "Could not open dump file in fix TOPOCALC");
@@ -199,15 +189,12 @@ void FixTOPOCALC::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
   std::vector<int> mol_ids_temp;
   std::vector<std::array<double, 3>> mol_xyz_temp;
 
-  // Check if atom_i is the first or last atom of mol_ids for mol_i
+  // merge mol_j into mol_i so that atom_i and atom_j become neighbors in the list
   bool atom_i_first = (mol_ids[mol_i-1].front() == atom_i);
   bool atom_i_last = (mol_ids[mol_i-1].back() == atom_i);
-
-  // Check if atom_j is the first or last atom of mol_ids for mol_j
   bool atom_j_first = (mol_ids[mol_j-1].front() == atom_j);
   bool atom_j_last = (mol_ids[mol_j-1].back() == atom_j);
 
-  // Copy the molecule ids and positions such that atom_i and atom_j are next to each other
   if (atom_i_last && atom_j_first) {
     mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_i-1].begin(), mol_ids[mol_i-1].end());
     mol_ids_temp.insert(mol_ids_temp.end(), mol_ids[mol_j-1].begin(), mol_ids[mol_j-1].end());
@@ -237,7 +224,6 @@ void FixTOPOCALC::fix_mol_list(int atom_i, int atom_j, int mol_i, int mol_j)
     error->all(FLERR, "Atoms are not adjacent in the molecule list");
   }
 
-  // Replace the old molecule ids and positions with the new combined molecule ids and positions
   mol_ids[mol_i-1] = mol_ids_temp;
   mol_xyz[mol_i-1] = mol_xyz_temp;
   mol_ids.erase(mol_ids.begin() + mol_j - 1);
@@ -256,7 +242,7 @@ void FixTOPOCALC::compute_mol_xyz(){
   
   std::vector<int> ncounts_temp;
 
-  // Calculate the molecule positions based on the atom positions
+  // each atom position comes from the proc that owns it; summed over procs below
   for (int i = 0; i < mol_xyz.size(); i++) {
     ncounts_temp.assign(mol_xyz[i].size(), 0);
     for (int j = 0; j < mol_xyz[i].size(); j++) {
@@ -274,7 +260,6 @@ void FixTOPOCALC::compute_mol_xyz(){
       }
     } 
 
-    // Sum the molecule positions across all processors
     for (int j = 0; j < mol_xyz[i].size(); j++) {
       double local_pos[3] = {mol_xyz[i][j][0], mol_xyz[i][j][1], mol_xyz[i][j][2]};
       double global_pos[3];
