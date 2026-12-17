@@ -1,43 +1,42 @@
 # Fix bond/create/mol and bond/create/angle/mol
 
 ## Overview
-Modified versions of the LAMMPS fixes [bond/create](https://docs.lammps.org/fix_bond_create.html) and [bond/create/angle](https://docs.lammps.org/fix_bond_create.html#fix-bond-create-angle-command). They track which atoms form each molecule and reject ring closures that would happen through the periodic boundaries, an artifact that appears once polymers grow longer than the box.
+This project provides a modified version of both fix [bond/create](https://docs.lammps.org/fix_bond_create.html) and [bond/create/angle](https://docs.lammps.org/fix_bond_create.html#fix-bond-create-angle-command) with additional topology reconstruction and end-to-end measurements in order to avoid finite size effect happening for dense solutions of polymers.
 
 ## Difference compared to original bond/create and bond/create/angle
-The candidate bonds are found as in bond/create: each reactive atom picks its closest eligible partner within ``Rmin``, and a bond is a candidate if the two atoms pick each other. The candidates of all processors are then gathered and checked against the molecule lists stored by fix topocalc:
+Differently from the regular bond/create fix, the ligation events are first collected in each processor and then filtered accordingly to the topology. Specifically, any ligation event that leads to the formation of a single molecule from two different ones (e.g. 1,2 -> 1,linear) is always accepted. This information is thus communicated to the instance of fix topocalc, that store this change in its internal lists. If one or more ligation events lead to the cyclisation of a molecule (e.g 1,linear->1,ring or 1,2->1,ring), the fix checks that the reconstructed molecule does not form through the periodic boundaries effectively becoming a long linear polymer. To do so we use the Minimum Image Convention and check whetether the two bonding atoms are closer than ``epsilon`` - if this is true then cyclisation is allowed, otherwise the event is skipped and the topology is kept as it is.
 
-- a bond between two different molecules (ligation) is always created, and fix topocalc merges the two molecules in its lists;
-- a bond between the two ends of the same molecule (cyclization) is created only if the end-to-end distance of the molecule, reconstructed bead by bead with the minimum image convention, is at most ``epsilon``. Otherwise the two ends only face each other through the periodic boundaries, and the bond is skipped.
-
-The figure below summarizes the logic, for a tolerance $\epsilon = 1.5$.
+The figure below summarizes the ligation/cyclisation logic: cyclisation is accepted only when the end-to-end distance (computed with the Minimum Image Convention) is below the tolerance $\epsilon = 1.5$.
 
 ![Ligation algorithm](figures/ligation_alg.png)
 
-With ``debugflag`` set in ``fix_bond_create_mol.h``, the fix prints every ligation event and the end-to-end distance of every attempted cyclization.
+Activation of the debug flag in the fix allows to:
+- Print ligation events as they happen
+- Verify that cyclisation events are not affected by finite size effects
   
 ## How to run
-The standard fix bond/create/angle takes
+The current version of fix bond/create/angle requires the following arguments
 ``fix ID group-ID style Nevery itype jtype Rmin bondtype keyword values ...``
 
-bond/create/mol and bond/create/angle/mol take two more arguments:
+The current version requires two additional arguments 
 ``fix ID group-ID style Nevery itype jtype Rmin bondtype epsilon top_fix keyword values ...``
 
-- ``epsilon``: the largest end-to-end distance, after reconstruction with the minimum image convention, at which the two ends of the same polymer may bond. Choose it larger than ``Rmin`` and much smaller than the box.
+- ``epsilon`` is the tolerance we consider for the end to end distance of the polymer once reconstructed in Minimal Image Convention. If the end-to-end distance is larger than this threshold then we neglect ligation between the ends of the same polymer.
 
-- ``top_fix``: the ID of the fix topocalc that stores the molecule lists. It must be defined before the bond/create fixes, as ``fix ID group-ID topocalc top_file dump_flag [dump_file nevery]``:
+- ``top_fix`` is the fix of the type fix_topocalc that is used to store molecule topology. This fix has to be instantiated before all the fix_bond_create and requires the following arguments: ``fix ID group-ID topocalc all top_file dump_flag dump_file nevery``
 
-  1. ``top_file``: path of the file with the initial molecules, one molecule per row, listing its atom IDs in order from one end to the other;
-  2. ``dump_flag``: 1 to dump the molecule lists to a file;
-  3. ``dump_file``: the file to dump to (only with ``dump_flag`` 1);
-  4. ``nevery``: dump every this many timesteps (only with ``dump_flag`` 1).
+  1. ``top_file`` is the full path of the file containing the initial topology of the system. The molecule topology has to be defined such that each row in the file contains the atom IDs in order from each of the two sides of the molecule.
+  2. ``dump_flag`` boolean flag for dumping atom topology in a file
+  3. ``dump_file`` file to dump the atom topologies over
+  4. ``nevery`` every how many timesteps to dump the topologies in
 
 ## Installation
 
-Copy the files in ``src`` into ``src/MC`` of the LAMMPS source tree and compile LAMMPS with the ``MC`` package.
+Installation is completed by copying the codes in ``src`` into the ``src/MC`` directory of the lammps version to compile, and compiling it including the ``MC`` package.
 
 ## Test
 
-The directories ``tests_one_family`` and ``tests_two_families`` contain small test runs to visualize how the fix works.
+The directories ``tests_one_family`` and ``tests_two_families`` provide tests to visualise how the fix works.
 
 # Contributions
 
