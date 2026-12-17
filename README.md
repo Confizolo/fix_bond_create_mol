@@ -9,6 +9,10 @@ Candidate bonds are found as in bond/create: each reactive atom picks its closes
 - a bond between two different molecules (ligation, e.g. 1,2 -> 1,linear) is always created, and fix topocalc merges the two molecules in its lists;
 - a bond between the two ends of the same molecule (cyclization, e.g. 1,linear -> 1,ring) is created only if the end-to-end distance of the molecule, reconstructed bead by bead with the minimum image convention, is at most ``epsilon``. Otherwise the two ends only face each other through the periodic boundaries, and the bond is skipped.
 
+The figure below summarizes the logic, for a tolerance $\epsilon = 1.5$.
+
+![Ligation algorithm](figures/ligation_alg.png)
+
 With ``debugflag`` set in ``fix_bond_create_mol.h`` (on by default), the fix prints every ligation event and the end-to-end distance of every attempted cyclization.
 
 ## How to run
